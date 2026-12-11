@@ -1,0 +1,8 @@
+jump3r 1.0.5 (Java port of LAME)
+The L.A.M.E. project, Ken Händel, Vadym Vikulin and Hanns Holger Rutz.
+Licensed under LGPL 2.1 or later. See jump3r-LGPL-2.1.txt in this directory.
+
+Upstream: https://git.iem.at/sciss/jump3r
+Source: https://repo.maven.apache.org/maven2/de/sciss/jump3r/1.0.5/jump3r-1.0.5-sources.jar
+The build uses the unmodified mp3 and mpg packages in app/libs/jump3r-1.0.5-sources.jar.
+To rebuild with a modified encoder, replace that source archive and rebuild the APK.
