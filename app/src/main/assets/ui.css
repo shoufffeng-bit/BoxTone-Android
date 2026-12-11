@@ -145,3 +145,13 @@ nav button[aria-current=page] { background:var(--active); color:var(--accent) }
 .projectInfo p { line-height:1.7; font-size:13px; color:var(--sub) }
 .projectInfo a { display:block; margin-top:10px; padding:11px 12px; border-radius:12px; color:var(--accent); background:var(--field); text-decoration:none; font-size:13px; overflow-wrap:anywhere }
 .projectInfo a span { display:block; margin-top:5px; font-size:11px; color:var(--sub) }
+
+.diagnosticLink { margin-top:4px; padding-inline:0; background:transparent; color:var(--accent) }
+.diagnosticsCard summary { padding-block:12px 4px; font-size:13px; font-weight:650; color:var(--accent) }
+.diagnosticsCard pre {
+  max-height: min(34vh, 300px); overflow:auto; margin:10px 0; padding:10px;
+  border:1px solid var(--line); border-radius:12px; background:var(--field);
+  font:12px/1.55 ui-monospace, monospace; white-space:pre-wrap; overflow-wrap:anywhere;
+}
+.diagnosticsActions { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px }
+.diagnosticsActions button { flex:1 1 auto }

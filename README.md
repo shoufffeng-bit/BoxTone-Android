@@ -8,7 +8,14 @@
 
 ## 下载
 
-当前版本为 **0.3.8**，最低支持 Android 8.0。请在 [Releases](https://github.com/shoufffeng-bit/BoxTone-Android/releases/latest) 下载 `BoxTone-Android-0.3.8-debug.apk`。安装包沿用 0.3.7 的应用包名和调试签名，可覆盖安装。
+当前版本为 **0.3.10**，最低支持 Android 8.0。请在 [Releases](https://github.com/shoufffeng-bit/BoxTone-Android/releases/latest) 下载 `BoxTone-Android-0.3.10-debug.apk`。安装包沿用之前的应用包名和调试签名，可覆盖安装。
+
+## 0.3.10 更新
+
+- 设置新增「诊断日志」，支持查看、刷新、系统分享和清空。读取音量失败后，可从设备页直接打开日志。
+- 蓝牙连接和读取增加超时提示，可区分盒音通道连接失败和充电盒无回复。
+
+遇到问题时，先在设备页重现一次，再打开「设置 → 诊断日志 → 查看日志」。日志记录手机型号、Android 版本、耳机类别、连接步骤和错误类型。应用在本机保留最近 200 条，不记录蓝牙地址、自定义设备名、音频或备份内容。点击「分享日志」后，由你选择接收应用。
 
 ## 0.3.8 更新
 

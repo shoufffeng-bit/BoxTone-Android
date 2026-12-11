@@ -62,6 +62,7 @@
         <div class="volumeScale"><span>静音</span><span>最大</span></div>
         <div class="pair"><button id="readCaseVolume">读取音量</button><button class="primary" id="applyCaseVolume" disabled>应用音量</button></div>
         <small id="caseVolumeStatus" class="volumeStatus" aria-live="polite">打开盒盖后，先读取当前音量。</small>
+        <button type="button" id="deviceDiagnostics" class="diagnosticLink" hidden>查看诊断日志</button>
       </article>
       <article>
         <div class="section tight"><h3>附近设备</h3><button id="scan">开始扫描</button></div>
@@ -94,13 +95,27 @@
   <main id="profile" hidden>
     <header><h1>设置</h1></header>
     <div class="pageContent">
-      <article class="identity"><i data-icon="box"></i><div><h2>盒音工坊</h2><small>版本 0.3.8</small></div></article>
+      <article class="identity"><i data-icon="box"></i><div><h2>盒音工坊</h2><small>版本 0.3.10</small></div></article>
       <article class="projectInfo">
         <h3>关于安卓移植版</h3>
         <p>安卓移植作者 · 守锋藏拙</p>
         <p>灵感来源于 BoxTone 鸿蒙原版，本项目为安卓移植版。</p>
         <a id="projectRepo" href="https://github.com/shoufffeng-bit/BoxTone-Android" target="_blank" rel="noopener noreferrer">查看安卓项目仓库<span>github.com/shoufffeng-bit/BoxTone-Android</span></a>
         <a id="originalRepo" href="https://github.com/Kurasen/BoxTone" target="_blank" rel="noopener noreferrer">查看鸿蒙原版 · Kurasen/BoxTone<span>github.com/Kurasen/BoxTone</span></a>
+      </article>
+      <article id="diagnostics" class="diagnosticsCard">
+        <h3>诊断日志</h3>
+        <p>记录蓝牙连接、充电盒回复和盒音操作。最近 200 条保存在本机，只有主动分享时才会交给你选择的应用。</p>
+        <details id="diagnosticDetails">
+          <summary>查看日志</summary>
+          <p id="diagnosticStatus" role="status">还没有诊断记录。请先在设备页试一次读取音量。</p>
+          <pre id="diagnosticOutput" tabindex="0" aria-label="诊断记录" hidden></pre>
+          <div class="diagnosticsActions">
+            <button id="refreshDiagnostics" type="button">刷新</button>
+            <button id="shareDiagnostics" class="accentButton" type="button" disabled>分享日志</button>
+            <button id="clearDiagnostics" type="button" disabled>清空</button>
+          </div>
+        </details>
       </article>
       <div class="section"><h3>外观</h3></div>
       <article class="themes"><button data-theme="light">浅色</button><button data-theme="dark">深色</button><button data-theme="system">跟随系统</button></article>

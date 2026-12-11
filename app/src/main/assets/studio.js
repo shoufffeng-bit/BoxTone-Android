@@ -23,6 +23,7 @@ function navigate(id){
  document.querySelectorAll('main').forEach(page=>page.hidden=page.id!==id);
  document.querySelectorAll('nav button').forEach(button=>button.setAttribute('aria-current',button.dataset.page===id?'page':'false'));
  if(id==='library')renderLibrary();
+ if(id==='profile' && $('diagnosticDetails').open)refreshDiagnosticLog();
  $(id).querySelector('.pageContent').scrollTop=0;
  if(id==='edit')requestAnimationFrame(draw);
 }
@@ -301,6 +302,42 @@ for (const [id, original] of [['projectRepo', false], ['originalRepo', true]]) {
 }
 
 function updateDevices(info){$('audioState').textContent=info.audio||'蓝牙设备';$('scanState').textContent=info.status;$('scan').textContent=info.scanning?'停止扫描':'开始扫描';for(const key of ['found','paired']){const host=$(key);host.replaceChildren();for(const n of info[key]){const r=text('div',n);r.className='deviceName';host.append(r);}if(!info[key].length)host.textContent=key==='paired'?'尚未读到配对设备':info.scanning?'正在搜索设备…':'暂无附近设备';}}
+function refreshDiagnosticLog() {
+ const output = $('diagnosticOutput');
+ const status = $('diagnosticStatus');
+ let report = '';
+ let message = '还没有诊断记录。请先在设备页试一次读取音量。';
+ try {
+  if (typeof window.Phone?.getDiagnosticLog === 'function') {
+   report = window.Phone.getDiagnosticLog() || '';
+  } else {
+   message = '请在安卓应用内查看诊断日志。';
+  }
+ } catch {
+  message = '暂时无法读取诊断日志，请点刷新重试。';
+ }
+ output.textContent = report;
+ output.hidden = !report;
+ status.textContent = message;
+ status.hidden = !!report;
+ $('shareDiagnostics').disabled = !report;
+ $('clearDiagnostics').disabled = !report;
+ if (report) output.scrollTop = output.scrollHeight;
+}
+window.refreshDiagnosticLog = refreshDiagnosticLog;
+$('diagnosticDetails').addEventListener('toggle', () => {
+ if ($('diagnosticDetails').open) refreshDiagnosticLog();
+});
+$('refreshDiagnostics').onclick = refreshDiagnosticLog;
+$('shareDiagnostics').onclick = () => window.Phone?.shareDiagnosticLog();
+$('clearDiagnostics').onclick = () => window.Phone?.clearDiagnosticLog();
+$('deviceDiagnostics').onclick = () => {
+ navigate('profile');
+ $('diagnosticDetails').open = true;
+ refreshDiagnosticLog();
+ $('diagnostics').scrollIntoView({block:'start'});
+};
+
 function showVolume(value){
  $('caseVolumeValue').textContent=value===null?'—':value===0?'静音':value+' / 15';
 }
@@ -312,6 +349,7 @@ function updateCaseVolume(volume,message,busy){
   showVolume(volume);
  }
  $('caseVolumeStatus').textContent=message;
+ $('deviceDiagnostics').hidden = busy || volume !== null || typeof window.Phone?.getDiagnosticLog !== 'function';
  syncDeviceControls();
 }
 $('caseVolume').oninput=()=>{

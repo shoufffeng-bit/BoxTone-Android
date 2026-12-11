@@ -2,21 +2,25 @@ package com.example.freeclipsound;
 
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothProfile;
 import android.bluetooth.BluetoothSocket;
-import android.content.Context;
 import android.os.SystemClock;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import java.util.Map;
 import java.util.UUID;
 import java.util.HashMap;
+import java.util.function.Consumer;
 
 /** 独立实现 BoxTone 项目使用的华为 MBB/SPP 盒音协议。 */
 final class HuaweiBoxTone {
@@ -24,26 +28,33 @@ final class HuaweiBoxTone {
     static final int SAMPLE_RATE = 16700;
     static final int MAX_PCM = 93520;
     static final int CUSTOM_ID = 100;
+    private static final long CONNECT_TIMEOUT_MS = 7000;
+    private static final long VOLUME_READ_TIMEOUT_MS = 12000;
+    private static final long VOLUME_UPDATE_TIMEOUT_MS = 15000;
 
     interface Progress { void update(int percent, String message); }
 
-    static void write(Context context, byte[] pcm, Progress progress) throws Exception {
+    static void write(byte[] pcm, Progress progress, DiagnosticLog.Operation trace) throws Exception {
         if (pcm == null || pcm.length == 0 || (pcm.length & 1) != 0 || pcm.length > MAX_PCM) {
             throw new IOException("音频必须是偶数长度，且不超过 2.8 秒");
         }
         BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
-        if (adapter == null || !adapter.isEnabled()) throw new IOException("请先开启手机蓝牙");
-        BluetoothDevice device = findDevice(adapter);
+        if (adapter == null || !adapter.isEnabled()) {
+            trace.event("bluetooth disabled_or_unavailable");
+            throw new IOException("请先开启手机蓝牙");
+        }
+        BluetoothDevice device = findDevice(adapter, trace);
         if (device == null) throw new IOException("没有找到已配对的华为耳机，请先配对并打开盒盖");
         cancelDiscovery(adapter);
         progress.update(3, "正在连接耳机");
         BluetoothSocket socket = null;
         try {
-            socket = connect(device);
-            Session session = new Session(socket.getInputStream(), socket.getOutputStream());
+            socket = connect(device, trace);
+            Session session = new Session(socket.getInputStream(), socket.getOutputStream(), trace);
             progress.update(8, "正在检查耳机盒音能力");
             byte[] caps = queryCapabilities(session);
             int protocol = protocolVersion(caps);
+            trace.event("firmware write_protocol=" + protocol);
             if (protocol == 0) throw new IOException("该耳机固件未报告盒音写入能力，未写入任何数据");
             byte[] currentStatus = queryToneStatus(session);
             byte[] currentSetting = field(currentStatus, 2);
@@ -52,12 +63,14 @@ final class HuaweiBoxTone {
             int volume = currentSetting[2] & 255;
             byte[] packageBytes = tonePackage(pcm, "Whistle", new byte[4]);
             progress.update(12, "正在请求耳机写入许可（协议 " + protocol + "）");
+            trace.event("write request_permission");
             if (protocol == 2) {
                 session.send(concat(hex("0901010101020200000301000601040904"), be32(packageBytes.length), hex("0a0100")));
             } else {
                 session.send(hex("2bb6010101"));
             }
             byte[] accepted = session.waitFor(protocol == 2 ? 0x09 : 0x2b, protocol == 2 ? 0x01 : 0xb6, 10000);
+            trace.event("write permission_reply");
             int acceptedType = protocol == 2 ? (accepted.length > 1 ? accepted[1] & 255 : -1) : intTlvByte(accepted, 1);
             if (acceptedType != 1) throw new IOException("耳机返回了无法识别的写入许可响应");
             int result = intBe(field(accepted, protocol == 2 ? 127 : 2));
@@ -177,17 +190,20 @@ final class HuaweiBoxTone {
         }
     }
 
-    static void restore(Context context, Progress progress) throws Exception {
+    static void restore(Progress progress, DiagnosticLog.Operation trace) throws Exception {
         BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
-        if (adapter == null || !adapter.isEnabled()) throw new IOException("请先开启手机蓝牙");
-        BluetoothDevice device = findDevice(adapter);
+        if (adapter == null || !adapter.isEnabled()) {
+            trace.event("bluetooth disabled_or_unavailable");
+            throw new IOException("请先开启手机蓝牙");
+        }
+        BluetoothDevice device = findDevice(adapter, trace);
         if (device == null) throw new IOException("没有找到已配对的华为耳机，请先配对并打开盒盖");
         cancelDiscovery(adapter);
         BluetoothSocket socket = null;
         try {
             progress.update(10, "正在连接耳机");
-            socket = connect(device);
-            Session session = new Session(socket.getInputStream(), socket.getOutputStream());
+            socket = connect(device, trace);
+            Session session = new Session(socket.getInputStream(), socket.getOutputStream(), trace);
             session.discardPendingInput();
             byte[] status = queryToneStatus(session);
             byte[] setting = field(status, 2);
@@ -195,6 +211,7 @@ final class HuaweiBoxTone {
                 throw new IOException("耳机当前盒音状态无效或已关闭");
             int volume = setting[2] & 255;
             if (volume == 0) volume = 8;
+            trace.event("restore send_setting");
             setTone(session, 0, false, volume, true);
             byte[] verified = queryToneStatus(session);
             byte[] restored = field(verified, 2);
@@ -207,44 +224,73 @@ final class HuaweiBoxTone {
         }
     }
 
-    static int caseVolume(Integer requestedVolume) throws IOException {
+    static int caseVolume(Integer requestedVolume, Consumer<String> progress, DiagnosticLog.Operation trace) throws IOException {
         BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
-        if (adapter == null || !adapter.isEnabled()) throw new IOException("请先开启手机蓝牙");
-        BluetoothDevice device = findDevice(adapter);
+        if (adapter == null || !adapter.isEnabled()) {
+            trace.event("bluetooth disabled_or_unavailable");
+            throw new IOException("请先开启手机蓝牙");
+        }
+        BluetoothDevice device = findDevice(adapter, trace);
         if (device == null) throw new IOException("请先配对华为耳机并打开盒盖");
         if (requestedVolume != null && (requestedVolume < 0 || requestedVolume > 15)) {
             throw new IOException("请选择 0 至 15 档音量");
         }
+        String target = targetName(device);
+        progress.accept("正在连接" + target + "的盒音通道…");
         cancelDiscovery(adapter);
-        try (BluetoothSocket socket = connect(device)) {
-            Session session = new Session(socket.getInputStream(), socket.getOutputStream());
-            byte[] setting = caseSetting(queryToneStatus(session));
+        try (BluetoothSocket socket = connect(device, trace)) {
+            progress.accept("已连上" + target + "的盒音通道，正在等待充电盒回复…");
+            Session session = new Session(socket.getInputStream(), socket.getOutputStream(), trace);
+            byte[] status;
+            try {
+                status = BluetoothDeadline.run(socket, VOLUME_READ_TIMEOUT_MS,
+                        "充电盒回复超时", () -> queryToneStatus(session));
+            } catch (SocketTimeoutException e) {
+                throw new IOException("已连上" + target + "的盒音通道，但充电盒没有回复。请将双耳放回盒内，合盖几秒再开盖重试。", e);
+            } catch (IOException e) {
+                throw new IOException("与" + target + "通信中断，未能读取充电盒。请重新打开盒盖后重试。", e);
+            }
+            byte[] setting = caseSetting(status, trace);
             int current = setting[2] & 255;
             if (requestedVolume == null || current == requestedVolume) return current;
 
-            byte[] changed = setting.clone();
-            changed[2] = requestedVolume.byteValue();
-            session.send(concat(hex("2bb4010110"), fieldBytes(2, changed)));
-            try {
-                // Consume the set reply before querying the value stored on the device.
-                session.waitFor(0x2b, 0xb4, 1500);
-            } catch (java.net.SocketTimeoutException ignored) { }
-            byte[] verified = caseSetting(queryToneStatus(session));
-            if ((verified[2] & 255) != requestedVolume
-                    || verified[0] != setting[0] || verified[1] != setting[1]
-                    || verified[9] != setting[9] || verified[10] != setting[10] || verified[11] != setting[11]) {
-                throw new IOException("耳机未确认音量已应用，请重新读取后试听");
-            }
-            return requestedVolume;
+            progress.accept("正在写入并确认充电盒音量…");
+            return BluetoothDeadline.run(socket, VOLUME_UPDATE_TIMEOUT_MS,
+                    "未能确认音量是否已修改，请先重新读取音量", () -> {
+                        applyCaseVolume(session, setting, requestedVolume, trace);
+                        return requestedVolume;
+                    });
         }
     }
 
-    private static byte[] caseSetting(byte[] reply) throws IOException {
+    private static void applyCaseVolume(Session session, byte[] setting, int requestedVolume, DiagnosticLog.Operation trace) throws IOException {
+        byte[] changed = setting.clone();
+        changed[2] = (byte) requestedVolume;
+        trace.event("volume send_setting");
+        session.send(concat(hex("2bb4010110"), fieldBytes(2, changed)));
+        try {
+            // Consume the set reply before querying the value stored on the device.
+            session.waitFor(0x2b, 0xb4, 1500);
+        } catch (SocketTimeoutException ignored) {
+            trace.event("volume confirmation_timeout");
+        }
+        byte[] verified = caseSetting(queryToneStatus(session), trace);
+        if ((verified[2] & 255) != requestedVolume
+                || verified[0] != setting[0] || verified[1] != setting[1]
+                || verified[9] != setting[9] || verified[10] != setting[10] || verified[11] != setting[11]) {
+            trace.event("volume verification_mismatch");
+            throw new IOException("耳机未确认音量已应用，请重新读取后试听");
+        }
+    }
+
+    private static byte[] caseSetting(byte[] reply, DiagnosticLog.Operation trace) throws IOException {
         byte[] setting = field(reply, 2);
         if (setting == null || setting.length != 12 || (setting[2] & 255) > 15) {
+            trace.event("volume unsupported_reply");
             throw new IOException("此耳机未返回可调节的开盖音量");
         }
         if (setting[0] != 1 || setting[1] != 1) {
+            trace.event("volume tone_disabled");
             throw new IOException("请先在耳机设置中开启开盖提示音");
         }
         return setting;
@@ -255,31 +301,69 @@ final class HuaweiBoxTone {
         catch (SecurityException e) { throw new IOException("蓝牙权限已撤销，请重新授权", e); }
     }
 
-    private static BluetoothSocket connect(BluetoothDevice device) throws IOException {
+    private static BluetoothSocket connect(BluetoothDevice device, DiagnosticLog.Operation trace) throws IOException {
+        boolean timedOut = false;
         IOException last = null;
         for (boolean secure : new boolean[]{true, false}) {
+            String mode = secure ? "secure" : "fallback";
+            trace.event("spp " + mode + " start");
+            BluetoothSocket socket = null;
+            boolean connected = false;
             try {
-                BluetoothSocket socket = secure ? device.createRfcommSocketToServiceRecord(SPP_UUID)
+                socket = secure ? device.createRfcommSocketToServiceRecord(SPP_UUID)
                         : device.createInsecureRfcommSocketToServiceRecord(SPP_UUID);
-                socket.connect();
+                BluetoothSocket attempt = socket;
+                BluetoothDeadline.run(attempt, CONNECT_TIMEOUT_MS, "蓝牙串口连接超时", () -> {
+                    attempt.connect();
+                    return null;
+                });
+                connected = true;
+                trace.event("spp " + mode + " connected");
                 return socket;
-            } catch (SecurityException e) { throw new IOException("蓝牙权限已撤销，请重新授权", e); }
-            catch (IOException e) { last = e; }
+            } catch (SecurityException e) {
+                trace.failure("spp " + mode, e);
+                throw new IOException("蓝牙权限已撤销，请重新授权", e);
+            } catch (IOException e) {
+                trace.failure("spp " + mode, e);
+                timedOut |= e instanceof SocketTimeoutException;
+                last = e;
+            } finally {
+                if (!connected) BluetoothDeadline.close(socket);
+            }
         }
-        throw last == null ? new IOException("蓝牙串口连接失败") : last;
+        String reason = timedOut ? "连接盒音通道超时" : "无法连接盒音通道";
+        throw new IOException(targetName(device) + reason + "。请暂停播放，让双耳留在盒内，合盖几秒再开盖重试。", last);
     }
 
-    private static BluetoothDevice findDevice(BluetoothAdapter adapter) throws IOException {
+    private static String targetName(BluetoothDevice device) throws IOException {
         try {
-            for (BluetoothDevice device : adapter.getBondedDevices()) {
+            String name = device.getName();
+            return name == null || name.trim().isEmpty() ? "已配对耳机" : "「" + name + "」";
+        } catch (SecurityException e) {
+            throw new IOException("蓝牙权限已撤销，请重新授权", e);
+        }
+    }
+
+    private static BluetoothDevice findDevice(BluetoothAdapter adapter, DiagnosticLog.Operation trace) throws IOException {
+        try {
+            Set<BluetoothDevice> paired = adapter.getBondedDevices();
+            trace.event("paired count=" + paired.size() + " a2dp="
+                    + (adapter.getProfileConnectionState(BluetoothProfile.A2DP) == BluetoothAdapter.STATE_CONNECTED));
+            BluetoothDevice huawei = null;
+            for (BluetoothDevice device : paired) {
                 String name = device.getName();
-                if (name != null && (name.toLowerCase().contains("freeclip") || name.toLowerCase().contains("btft0027"))) return device;
+                if (name == null) continue;
+                String normalized = name.toLowerCase(Locale.ROOT);
+                if (normalized.contains("freeclip") || normalized.contains("btft0027")) {
+                    String family = normalized.replaceAll("[\\s-]+", "").contains("freeclip2")
+                            || normalized.contains("btft0027") ? "freeclip2" : "freeclip";
+                    trace.event("target family=" + family);
+                    return device;
+                }
+                if (huawei == null && normalized.contains("huawei")) huawei = device;
             }
-            for (BluetoothDevice device : adapter.getBondedDevices()) {
-                String name = device.getName();
-                if (name != null && name.toLowerCase().contains("huawei")) return device;
-            }
-            return null;
+            trace.event(huawei == null ? "target none" : "target family=huawei_fallback");
+            return huawei;
         } catch (SecurityException e) {
             throw new IOException("蓝牙权限已撤销，请重新授权", e);
         }
@@ -289,7 +373,7 @@ final class HuaweiBoxTone {
         IOException last = null;
         for (int attempt = 0; attempt < 3; attempt++) {
             try {
-                return session.sendAndWait(hex("2bb30101010e0100150100"), 0x2b, 0xb3, 5000);
+                return queryReply(session, "capabilities", attempt + 1, "2bb30101010e0100150100", 0xb3, 5000);
             } catch (IOException e) {
                 last = e;
                 if (attempt < 2) try { Thread.sleep(350L * (attempt + 1)); }
@@ -303,15 +387,36 @@ final class HuaweiBoxTone {
         IOException last = null;
         for (int attempt = 0; attempt < 3; attempt++) {
             try {
-                return session.sendAndWait(hex("2bb4010110"), 0x2b, 0xb4, 3500);
+                return queryReply(session, "box_status", attempt + 1, "2bb4010110", 0xb4, 3500);
             } catch (IOException e) {
                 last = e;
                 if (attempt < 2) try { Thread.sleep(250L * (attempt + 1)); }
                 catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); throw new IOException("操作被中断"); }
             }
         }
-        throw new IOException("盒音状态查询阶段超时：请打开充电盒并确认耳机未连接其他手机", last);
+        if (last instanceof SocketTimeoutException) throw last;
+        throw new IOException("无法查询盒音状态：请打开充电盒并确认耳机未连接其他手机", last);
     }
+    private static byte[] queryReply(Session session, String stage, int attempt, String request,
+                                     int command, long timeout) throws IOException {
+        String label = stage + " attempt=" + attempt;
+        session.trace.event(label + " request");
+        try {
+            session.send(hex(request));
+        } catch (IOException e) {
+            session.trace.failure(label + " send", e);
+            throw e;
+        }
+        try {
+            byte[] reply = session.waitFor(0x2b, command, timeout);
+            session.trace.event(label + " reply");
+            return reply;
+        } catch (IOException e) {
+            session.trace.failure(label + " wait_reply", e);
+            throw e;
+        }
+    }
+
     private static void setTone(Session session, int id, boolean selected, int volume, boolean wait) throws IOException {
         byte[] setting = new byte[12];
         setting[0] = 1; setting[1] = 1; setting[2] = (byte) Math.max(0, Math.min(15, volume));
@@ -369,14 +474,18 @@ final class HuaweiBoxTone {
 
     static final class Session {
         final InputStream in; final OutputStream out; byte[] fragments; int nextSequence;
-        Session(InputStream in, OutputStream out) { this.in=in; this.out=out; }
+        final DiagnosticLog.Operation trace;
+        Session(InputStream in, OutputStream out, DiagnosticLog.Operation trace) {
+            this.in = in;
+            this.out = out;
+            this.trace = trace;
+        }
         void send(byte[] payload) throws IOException {
             if (payload.length <= 1018) { sendFrame(payload, 0, 0); return; }
             int chunk=1017, count=(payload.length+chunk-1)/chunk;
             for(int i=0;i<count;i++){ int from=i*chunk, to=Math.min(from+chunk,payload.length); int ctl=i==0?1:(i==count-1?3:2); sendFrame(Arrays.copyOfRange(payload,from,to),ctl,i); try{Thread.sleep(4);}catch(InterruptedException e){Thread.currentThread().interrupt();throw new IOException("操作被中断");} }
         }
         void sendFrame(byte[] payload, int control, int sequence) throws IOException { int body=payload.length+(control==0?1:2); byte[] packet=new byte[body+5]; packet[0]=0x5a; packet[1]=(byte)(body>>>8); packet[2]=(byte)body; packet[3]=(byte)control; int p=4; if(control!=0)packet[p++]=(byte)sequence; System.arraycopy(payload,0,packet,p,payload.length); int crc=crc16(Arrays.copyOf(packet,body+3)); packet[body+3]=(byte)(crc>>>8); packet[body+4]=(byte)crc; out.write(packet); out.flush(); }
-        byte[] sendAndWait(byte[] payload,int service,int command,long timeout) throws IOException { send(payload); return waitFor(service,command,timeout); }
         void discardPendingInput() throws IOException {
             byte[] scratch = new byte[512];
             int idleRounds = 0;
@@ -398,7 +507,7 @@ final class HuaweiBoxTone {
                 byte[] p=readPayload(Math.max(1, end-SystemClock.elapsedRealtime()));
                 if(p.length>=2&&(p[0]&255)==service&&(p[1]&255)==command)return p;
             }
-            throw new IOException("耳机没有返回协议响应");
+            throw new SocketTimeoutException("耳机没有返回协议响应");
         }
         byte[] readPayload() throws IOException { return readPayload(30000); }
         byte[] readPayload(long timeout) throws IOException {
@@ -426,7 +535,7 @@ final class HuaweiBoxTone {
                 if(available>0){int v=in.read();if(v<0)throw new IOException("蓝牙连接已断开");return v;}
                 try{Thread.sleep(15);}catch(InterruptedException e){Thread.currentThread().interrupt();throw new IOException("操作被中断");}
             }
-            throw new java.net.SocketTimeoutException("等待耳机响应超时");
+            throw new SocketTimeoutException("等待耳机响应超时");
         }
         byte[] readFully(int n,long end) throws IOException { byte[] b=new byte[n]; for(int p=0;p<n;p++)b[p]=(byte)readByte(end); return b; }
     }

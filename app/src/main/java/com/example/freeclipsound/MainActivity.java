@@ -2,6 +2,7 @@ package com.example.freeclipsound;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.bluetooth.*;
 import android.bluetooth.le.*;
 import android.provider.OpenableColumns;
@@ -25,6 +26,7 @@ public class MainActivity extends Activity {
     private File pendingArchive;
     private String archiveCallback;
     private WebView web;
+    private DiagnosticLog diagnosticLog;
     private ValueCallback<Uri[]> fileChoice;
     private byte[] pendingExport;
     private volatile File importedMp3;
@@ -46,6 +48,7 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        diagnosticLog = DiagnosticLog.get(this);
         web = new WebView(this);
         web.setOnApplyWindowInsetsListener((v, in) -> {
             if (Build.VERSION.SDK_INT >= 35) v.setPadding(in.getSystemWindowInsetLeft(), in.getSystemWindowInsetTop(), in.getSystemWindowInsetRight(), in.getSystemWindowInsetBottom());
@@ -127,6 +130,26 @@ public class MainActivity extends Activity {
                                 new String[]{"application/zip", "application/x-zip-compressed", "application/octet-stream"});
                 startActivityForResult(pick, RESTORE_LIBRARY);
             } catch (Exception e) { finishArchive("无法打开备份选择器，请重试"); }
+        }); }
+        @JavascriptInterface public String getDiagnosticLog() { return diagnosticLog.report(); }
+        @JavascriptInterface public void shareDiagnosticLog() { runOnUiThread(() -> {
+            String report = diagnosticLog.report();
+            if (report.isEmpty()) { notifyUser("还没有诊断日志"); return; }
+            Intent share = new Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_SUBJECT, "盒音工坊蓝牙诊断日志")
+                    .putExtra(Intent.EXTRA_TEXT, report);
+            try { startActivity(Intent.createChooser(share, "分享诊断日志")); }
+            catch (ActivityNotFoundException e) { notifyUser("没有可用的分享应用"); }
+        }); }
+        @JavascriptInterface public void clearDiagnosticLog() { runOnUiThread(() -> {
+            new AlertDialog.Builder(MainActivity.this)
+                    .setTitle("清空诊断日志？")
+                    .setMessage("将删除此手机上已保存的诊断记录。")
+                    .setNegativeButton("取消", null)
+                    .setPositiveButton("清空", (dialog, button) -> {
+                        diagnosticLog.clear();
+                        web.evaluateJavascript("window.refreshDiagnosticLog && refreshDiagnosticLog()", null);
+                    }).show();
         }); }
         @JavascriptInterface public void openProject(boolean original) { runOnUiThread(() -> {
             String url = original ? "https://github.com/Kurasen/BoxTone" : "https://github.com/shoufffeng-bit/BoxTone-Android";
@@ -276,6 +299,7 @@ public class MainActivity extends Activity {
             return;
         }
         if (!hasTonePermissions()) {
+            diagnosticLog.record("write permission requested");
             pendingToneEncoded = encoded;
             pendingRestore = restore;
             requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN}, TONE_PERMISSIONS);
@@ -292,16 +316,19 @@ public class MainActivity extends Activity {
         stopScanForTone();
         toneBusy = true;
         updateTone(0, restore ? "准备恢复默认盒音" : "准备写入充电盒", true);
+        DiagnosticLog.Operation trace = diagnosticLog.start(restore ? "tone_restore" : "tone_write");
         new Thread(() -> {
             int result = 0;
             String message;
             try {
                 HuaweiBoxTone.Progress callback = (progress, detail) -> updateTone(progress, detail, true);
-                if (restore) HuaweiBoxTone.restore(this, callback);
-                else HuaweiBoxTone.write(this, Base64.decode(data, Base64.DEFAULT), callback);
+                if (restore) HuaweiBoxTone.restore(callback, trace);
+                else HuaweiBoxTone.write(Base64.decode(data, Base64.DEFAULT), callback, trace);
+                trace.event("complete");
                 result = 100;
                 message = restore ? "已恢复默认开盖音" : "传输已结束，请合盖后重新打开试听";
             } catch (Exception e) {
+                trace.failure("failed", e);
                 message = e.getMessage() == null ? "操作失败，请检查蓝牙连接" : e.getMessage();
             }
             int percent = result;
@@ -315,8 +342,11 @@ public class MainActivity extends Activity {
 
     private void publishCaseVolume(Integer volume, String message, boolean busy) {
         String value = volume == null ? "null" : Integer.toString(volume);
-        runOnUiThread(() -> web.evaluateJavascript("window.updateCaseVolume && updateCaseVolume(" + value + ","
-                + JSONObject.quote(message == null ? "" : message) + "," + busy + ")", null));
+        runOnUiThread(() -> {
+            if (isDestroyed()) return;
+            web.evaluateJavascript("window.updateCaseVolume && updateCaseVolume(" + value + ","
+                    + JSONObject.quote(message == null ? "" : message) + "," + busy + ")", null);
+        });
     }
 
     private void startCaseVolume(Integer volume) {
@@ -330,6 +360,7 @@ public class MainActivity extends Activity {
             return;
         }
         if (!hasTonePermissions()) {
+            diagnosticLog.record("volume permission requested");
             pendingCaseVolumeRequest = true;
             pendingCaseVolume = volume;
             requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN}, TONE_PERMISSIONS);
@@ -337,14 +368,17 @@ public class MainActivity extends Activity {
         }
         stopScanForTone();
         caseVolumeBusy = true;
-        publishCaseVolume(null, volume == null ? "正在读取耳机盒音量…" : "正在应用音量并确认…", true);
+        publishCaseVolume(null, "正在查找已配对的耳机…", true);
+        DiagnosticLog.Operation trace = diagnosticLog.start(volume == null ? "volume_read" : "volume_set");
         new Thread(() -> {
             Integer actual = null;
             String message;
             try {
-                actual = HuaweiBoxTone.caseVolume(volume);
+                actual = HuaweiBoxTone.caseVolume(volume, detail -> publishCaseVolume(null, detail, true), trace);
+                trace.event("complete");
                 message = volume == null ? "已读取充电盒音量" : "充电盒已返回新音量，请合盖后重新打开试听";
             } catch (Exception e) {
+                trace.failure("failed", e);
                 message = e.getMessage() == null ? "音量操作失败，请确认盒盖已打开" : e.getMessage();
             }
             Integer result = actual;
@@ -496,6 +530,7 @@ public class MainActivity extends Activity {
         super.onRequestPermissionsResult(r,p,g);
         if(r==TONE_PERMISSIONS){
             boolean ok=hasTonePermissions();
+            diagnosticLog.record(ok ? "bluetooth permission granted" : "bluetooth permission denied");
             if(pendingCaseVolumeRequest){
                 Integer volume=pendingCaseVolume;pendingCaseVolume=null;pendingCaseVolumeRequest=false;
                 if(ok)startCaseVolume(volume);else publishCaseVolume(null,"需要「附近设备」权限才能读取或更改音量",false);
