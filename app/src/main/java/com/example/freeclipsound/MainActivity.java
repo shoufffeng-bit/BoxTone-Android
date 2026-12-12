@@ -10,6 +10,7 @@ import android.database.Cursor;
 import android.content.*;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.graphics.Insets;
 import android.net.Uri;
 import android.os.*;
 import android.provider.Settings;
@@ -95,6 +96,18 @@ public class MainActivity extends Activity {
         }
     };
 
+    @android.annotation.TargetApi(30)
+    private void layoutWebViewWithinInsets(WindowInsets insets) {
+        Insets safeArea = Insets.max(
+                insets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()),
+                insets.getInsets(WindowInsets.Type.ime()));
+        FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) web.getLayoutParams();
+        if (params.leftMargin == safeArea.left && params.topMargin == safeArea.top
+                && params.rightMargin == safeArea.right && params.bottomMargin == safeArea.bottom) return;
+        params.setMargins(safeArea.left, safeArea.top, safeArea.right, safeArea.bottom);
+        web.setLayoutParams(params);
+    }
+
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         diagnosticLog = DiagnosticLog.get(this);
@@ -110,40 +123,21 @@ public class MainActivity extends Activity {
         boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
         root.setBackgroundColor(night ? 0xff121a17 : 0xfff5f4ee);
-        if (Build.VERSION.SDK_INT >= 30) {
+        if (Build.VERSION.SDK_INT >= 35) {
             getWindow().setDecorFitsSystemWindows(false);
-        } else {
-            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+            root.setOnApplyWindowInsetsListener((v, insets) -> {
+                layoutWebViewWithinInsets(insets);
+                // The WebView's bounds already exclude the unsafe area.
+                return WindowInsets.CONSUMED;
+            });
         }
-        root.setOnApplyWindowInsetsListener((v, insets) -> {
-            int left, top, right, bottom;
-            if (Build.VERSION.SDK_INT >= 30) {
-                android.graphics.Insets bars = insets.getInsets(
-                        WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-                android.graphics.Insets ime = insets.getInsets(WindowInsets.Type.ime());
-                left = bars.left;
-                top = bars.top;
-                right = bars.right;
-                bottom = Math.max(bars.bottom, ime.bottom);
-            } else {
-                left = insets.getSystemWindowInsetLeft();
-                top = insets.getSystemWindowInsetTop();
-                right = insets.getSystemWindowInsetRight();
-                bottom = insets.getSystemWindowInsetBottom();
-                if (Build.VERSION.SDK_INT >= 28 && insets.getDisplayCutout() != null) {
-                    DisplayCutout cutout = insets.getDisplayCutout();
-                    left = Math.max(left, cutout.getSafeInsetLeft());
-                    top = Math.max(top, cutout.getSafeInsetTop());
-                    right = Math.max(right, cutout.getSafeInsetRight());
-                    bottom = Math.max(bottom, cutout.getSafeInsetBottom());
-                }
-            }
-            v.setPadding(left, top, right, bottom);
-            return Build.VERSION.SDK_INT >= 30 ? WindowInsets.CONSUMED : insets.consumeSystemWindowInsets();
-        });
+        // Older Android versions already fit the content to the system bars.
         setContentView(root);
-        root.requestApplyInsets();
+        if (Build.VERSION.SDK_INT >= 35) {
+            // Reserve the system bars before the first frame, then track live changes.
+            layoutWebViewWithinInsets(getWindowManager().getCurrentWindowMetrics().getWindowInsets());
+            root.post(root::requestApplyInsets);
+        }
         if (state != null && state.getString("archiveFile") != null) {
             String name = state.getString("archiveFile");
             if (name.matches("audio-backup-[0-9]+\\.zip")) {
@@ -260,8 +254,7 @@ public class MainActivity extends Activity {
                     controller.setSystemBarsAppearance(dark?0:mask,mask);
                 }
             } else {
-                int flags=View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
-                if(!dark)flags|=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                int flags=dark?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
                 getWindow().getDecorView().setSystemUiVisibility(flags);
             }
         });}

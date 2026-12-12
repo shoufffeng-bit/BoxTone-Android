@@ -8,7 +8,13 @@
 
 ## 下载
 
-当前版本为 **0.3.13**，最低支持 Android 8.0。请在 [Releases](https://github.com/shoufffeng-bit/BoxTone-Android/releases/latest) 下载 `BoxTone-Android-0.3.13-debug.apk`。安装包沿用之前的应用包名和调试签名，可覆盖安装。
+当前版本为 **0.3.14**，最低支持 Android 8.0。请在 [Releases](https://github.com/shoufffeng-bit/BoxTone-Android/releases/latest) 下载 `BoxTone-Android-0.3.14-debug.apk`。安装包沿用之前的应用包名和调试签名，可覆盖安装。
+
+## 0.3.14 更新
+
+- 修复部分全面屏手机上页面标题与系统状态栏的时间、通知图标重叠的问题。编辑、音效库、设备和设置共用同一套安全布局。
+- Android 15 及以上为状态栏、屏幕开孔和底部导航栏预留系统报告的安全空间；键盘弹出时页面随可用区域缩小。旧版 Android 由系统为页面避让状态栏和导航栏。
+- 本次仅调整页面布局，保留上一版的耳机目标选择和已保存音效。
 
 ## 0.3.13 更新
 
