@@ -10,6 +10,19 @@
 
 当前版本为 **0.3.15**，最低支持 Android 8.0。请在 [Releases](https://github.com/shoufffeng-bit/BoxTone-Android/releases/latest) 下载 `BoxTone-Android-0.3.15-debug.apk`。安装包沿用之前的应用包名和调试签名，可覆盖安装。
 
+## APK 体积变化
+
+| 调试版 | APK 大小（字节） | 主要变化 |
+| --- | ---: | --- |
+| 0.3.14 | 656,634 | 修复状态栏遮挡 |
+| 0.3.15 | 2,887,257 | 新增音频备份分享 |
+| 0.3.16 | 2,889,757 | 新增常见问题，优化操作流程 |
+| 0.3.17 | 2,891,009 | 新增华为耳机型号识别 |
+
+**体积主要在 0.3.15 增长**，从约 641 KiB 增至 2.75 MiB。为让用户通过系统分享面板发送 ZIP 备份，这一版引入了 AndroidX Core 及其依赖，使用 `FileProvider` 共享文件。APK 内的 DEX 代码压缩后增加了约 2.05 MiB，占安装包增量的 96%。后续两个版本合计仅增加 3,752 字节。
+
+以上数据来自各版调试 APK 的文件大小，不能据此推断应用运行时的内存占用。
+
 ## 0.3.17 源码更新
 
 按 [BoxTone 机型表](https://github.com/Kurasen/BoxTone/blob/main/entry/src/main/ets/common/constants/AppConstants.ets) 匹配 FreeClip 2、FreeBuds 6、FreeBuds Pro 5、FreeBuds 7 及对应型号代码。仅一副匹配时自动选择，多副或改名后请手动选定。实际写入仍需固件支持。
