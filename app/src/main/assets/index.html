@@ -39,12 +39,14 @@
           <label>选段增益 <output id="gainValue"></output><input id="gain" type="range" min="-12" max="12" step="0.5" value="0"></label>
           <div class="toggles"><label><input type="checkbox" id="norm"> 峰值归一化</label><label><input type="checkbox" id="fade" checked> 首尾淡入淡出</label></div>
           <p>16 位单声道 PCM · 16.7 kHz · <span id="size">—</span></p>
-          <button class="wide" id="export">导出 PCM 文件</button>
+          <button class="wide" id="export">导出 WAV 文件</button>
         </details>
       </article>
       <div class="primaryActions"><button class="primary" id="writeTone">写入充电盒</button><button id="save">保存到音效库</button></div>
+      <div class="targetHint"><span>盒音目标：<b id="writeTarget">自动选择</b></span><button type="button" id="changeTarget">更改</button></div>
       <div id="toneProgressPanel" class="toneProgress" aria-live="polite" hidden>
         <div class="progressTrack"><i id="toneBar"></i></div><small id="toneStatus"></small>
+        <div id="toneActions" class="toneActions" hidden><button type="button" id="retryTone">重试</button><button type="button" id="toneDiagnostics">查看诊断日志</button></div>
       </div>
     </div>
   </main>
@@ -52,8 +54,13 @@
     <header><h1>耳机与充电盒</h1><p>查看连接、调节音量和管理盒音</p></header>
     <div class="pageContent">
       <article class="deviceCard">
-        <div class="identity"><i data-icon="headphones"></i><div><h2 id="audioState">蓝牙设备</h2><small id="scanState">读取已配对设备以查看状态</small></div></div>
+        <div class="identity"><i data-icon="headphones"></i><div><h2 id="audioState">蓝牙设备</h2><small id="scanState">选择盒音目标并查看连接状态</small></div></div>
+        <div class="targetBox">
+          <div class="targetMeta"><small>盒音目标</small><b id="targetName">自动选择</b><small id="targetDetail">优先匹配 FreeClip / 华为耳机</small></div>
+          <button type="button" id="autoTarget" hidden>改回自动</button>
+        </div>
         <div class="pair"><button id="settings">蓝牙设置</button><button class="accentButton" id="refresh">刷新连接</button></div>
+        <p class="deviceHint">点选下方已配对耳机，可指定写入盒音、调节音量和恢复默认盒音使用的设备；扫描到的未配对设备可直接点「配对」。</p>
         <div class="deviceList" id="paired">等待读取已配对设备</div>
       </article>
       <article class="volumeCard">
@@ -88,14 +95,16 @@
       <div class="libraryFilters" aria-label="筛选音效">
         <button id="allSounds" aria-pressed="true">全部</button>
         <button id="favoritesOnly" aria-pressed="false">收藏</button>
+        <button id="cleanupUnfavorites" type="button">清理未收藏</button>
       </div>
+      <small id="storageHint" class="storageHint" role="status" hidden></small>
       <div id="saved"></div>
     </div>
   </main>
   <main id="profile" hidden>
     <header><h1>设置</h1></header>
     <div class="pageContent">
-      <article class="identity"><i data-icon="box"></i><div><h2>盒音工坊</h2><small>版本 0.3.10</small></div></article>
+      <article class="identity"><i data-icon="box"></i><div><h2>盒音工坊</h2><small>版本 0.3.13</small></div></article>
       <article class="projectInfo">
         <h3>关于安卓移植版</h3>
         <p>安卓移植作者 · 守锋藏拙</p>

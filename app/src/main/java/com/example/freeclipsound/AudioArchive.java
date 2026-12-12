@@ -21,7 +21,7 @@ import java.util.zip.ZipOutputStream;
 /** Portable audio library backup containing metadata and playable WAV files. */
 final class AudioArchive {
     static final int MAX_JSON = 24 * 1024 * 1024;
-    private static final int MAX_TOTAL = 16 * 1024 * 1024;
+    private static final int MAX_TOTAL = 8 * 1024 * 1024;
     private static final int MAX_MANIFEST = 2 * 1024 * 1024;
     private static final int MAX_SOUNDS = 1000;
     private static final int MAX_PCM = 93520;
@@ -51,7 +51,7 @@ final class AudioArchive {
                 byte[] pcm = Base64.getDecoder().decode(encoded);
                 checkPcm(pcm);
                 total += pcm.length + 44;
-                if (total > MAX_TOTAL) throw new IOException("音效总大小超过 16 MB，请精简后再打包");
+                if (total > MAX_TOTAL) throw new IOException("音效总大小超过 8 MB，请精简后再打包");
                 String file = "sounds/" + (i + 1) + ".wav";
                 record.put("file", file);
                 records.put(record);
@@ -152,7 +152,8 @@ final class AudioArchive {
         }
     }
 
-    private static byte[] wave(byte[] data) {
+    /** 把 16,700 Hz 单声道 16 位 PCM 包装成可被普通播放器识别的 WAV 文件。 */
+    static byte[] wave(byte[] data) {
         ByteBuffer wav = ByteBuffer.allocate(data.length + 44).order(ByteOrder.LITTLE_ENDIAN);
         wav.put("RIFF".getBytes(StandardCharsets.US_ASCII)).putInt(data.length + 36);
         wav.put("WAVEfmt ".getBytes(StandardCharsets.US_ASCII)).putInt(16);

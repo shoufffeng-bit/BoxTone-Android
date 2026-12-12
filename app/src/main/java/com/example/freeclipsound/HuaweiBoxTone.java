@@ -34,7 +34,7 @@ final class HuaweiBoxTone {
 
     interface Progress { void update(int percent, String message); }
 
-    static void write(byte[] pcm, Progress progress, DiagnosticLog.Operation trace) throws Exception {
+    static String write(byte[] pcm, String target, Progress progress, DiagnosticLog.Operation trace) throws Exception {
         if (pcm == null || pcm.length == 0 || (pcm.length & 1) != 0 || pcm.length > MAX_PCM) {
             throw new IOException("音频必须是偶数长度，且不超过 2.8 秒");
         }
@@ -43,7 +43,7 @@ final class HuaweiBoxTone {
             trace.event("bluetooth disabled_or_unavailable");
             throw new IOException("请先开启手机蓝牙");
         }
-        BluetoothDevice device = findDevice(adapter, trace);
+        BluetoothDevice device = resolveDevice(adapter, target, trace);
         if (device == null) throw new IOException("没有找到已配对的华为耳机，请先配对并打开盒盖");
         cancelDiscovery(adapter);
         progress.update(3, "正在连接耳机");
@@ -185,18 +185,39 @@ final class HuaweiBoxTone {
                     throw new IOException("耳机写入失败" + (error >= 0 ? "，错误码 " + error : ""));
                 }
             }
+            progress.update(96, "正在回读写入结果");
+            try { Thread.sleep(300L); }
+            catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); throw new IOException("操作被中断"); }
+            byte[] verified = null;
+            try { verified = field(queryReply(session, "write_verify", 1, "2bb4010110", 0xb4, 4000), 2); }
+            catch (IOException e) { trace.failure("write verify", e); }
+            if (verified != null && verified.length == 12) {
+                int id = ((verified[9] & 255) << 8) | (verified[10] & 255);
+                int selected = verified[11] & 255;
+                int verifiedVolume = verified[2] & 255;
+                trace.event("write verify id=" + id + " selected=" + selected + " volume=" + verifiedVolume);
+                if (id != CUSTOM_ID || selected != 1) {
+                    throw new IOException("写入已结束，但耳机返回的盒音槽位不一致，请重新写入");
+                }
+                String message = "已写入并确认新盒音，请合盖后重新打开试听";
+                progress.update(100, message);
+                return message;
+            }
+            String message = "写入已结束，未能回读确认，请合盖后重新打开试听";
+            progress.update(100, message);
+            return message;
         } finally {
             if (socket != null) try { socket.close(); } catch (IOException ignored) { }
         }
     }
 
-    static void restore(Progress progress, DiagnosticLog.Operation trace) throws Exception {
+    static void restore(String target, Progress progress, DiagnosticLog.Operation trace) throws Exception {
         BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
         if (adapter == null || !adapter.isEnabled()) {
             trace.event("bluetooth disabled_or_unavailable");
             throw new IOException("请先开启手机蓝牙");
         }
-        BluetoothDevice device = findDevice(adapter, trace);
+        BluetoothDevice device = resolveDevice(adapter, target, trace);
         if (device == null) throw new IOException("没有找到已配对的华为耳机，请先配对并打开盒盖");
         cancelDiscovery(adapter);
         BluetoothSocket socket = null;
@@ -224,31 +245,31 @@ final class HuaweiBoxTone {
         }
     }
 
-    static int caseVolume(Integer requestedVolume, Consumer<String> progress, DiagnosticLog.Operation trace) throws IOException {
+    static int caseVolume(Integer requestedVolume, String target, Consumer<String> progress, DiagnosticLog.Operation trace) throws IOException {
         BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
         if (adapter == null || !adapter.isEnabled()) {
             trace.event("bluetooth disabled_or_unavailable");
             throw new IOException("请先开启手机蓝牙");
         }
-        BluetoothDevice device = findDevice(adapter, trace);
+        BluetoothDevice device = resolveDevice(adapter, target, trace);
         if (device == null) throw new IOException("请先配对华为耳机并打开盒盖");
         if (requestedVolume != null && (requestedVolume < 0 || requestedVolume > 15)) {
             throw new IOException("请选择 0 至 15 档音量");
         }
-        String target = targetName(device);
-        progress.accept("正在连接" + target + "的盒音通道…");
+        String label = targetName(device);
+        progress.accept("正在连接" + label + "的盒音通道…");
         cancelDiscovery(adapter);
         try (BluetoothSocket socket = connect(device, trace)) {
-            progress.accept("已连上" + target + "的盒音通道，正在等待充电盒回复…");
+            progress.accept("已连上" + label + "的盒音通道，正在等待充电盒回复…");
             Session session = new Session(socket.getInputStream(), socket.getOutputStream(), trace);
             byte[] status;
             try {
                 status = BluetoothDeadline.run(socket, VOLUME_READ_TIMEOUT_MS,
                         "充电盒回复超时", () -> queryToneStatus(session));
             } catch (SocketTimeoutException e) {
-                throw new IOException("已连上" + target + "的盒音通道，但充电盒没有回复。请将双耳放回盒内，合盖几秒再开盖重试。", e);
+                throw new IOException("已连上" + label + "的盒音通道，但充电盒没有回复。请将双耳放回盒内，合盖几秒再开盖重试。", e);
             } catch (IOException e) {
-                throw new IOException("与" + target + "通信中断，未能读取充电盒。请重新打开盒盖后重试。", e);
+                throw new IOException("与" + label + "通信中断，未能读取充电盒。请重新打开盒盖后重试。", e);
             }
             byte[] setting = caseSetting(status, trace);
             int current = setting[2] & 255;
@@ -344,6 +365,43 @@ final class HuaweiBoxTone {
         }
     }
 
+    /** 按设备名称识别耳机系列，供自动选择与界面提示共用。 */
+    static String familyOf(String name) {
+        if (name == null) return "unknown";
+        String normalized = name.toLowerCase(Locale.ROOT);
+        String compact = normalized.replaceAll("[\\s-]+", "");
+        if (compact.contains("freeclip2") || normalized.contains("btft0027")) return "freeclip2";
+        if (compact.contains("freeclip")) return "freeclip";
+        if (normalized.contains("huawei")) return "huawei";
+        return "other";
+    }
+
+    static boolean looksSupported(String name) {
+        String family = familyOf(name);
+        return !"other".equals(family) && !"unknown".equals(family);
+    }
+
+    /** 用户手动指定了目标设备时必须使用该设备，否则回退到按名称自动匹配。 */
+    private static BluetoothDevice resolveDevice(BluetoothAdapter adapter, String target, DiagnosticLog.Operation trace) throws IOException {
+        if (target == null || target.trim().isEmpty()) {
+            trace.event("target mode=auto");
+            return findDevice(adapter, trace);
+        }
+        String address = target.trim();
+        try {
+            for (BluetoothDevice device : adapter.getBondedDevices()) {
+                if (address.equals(device.getAddress())) {
+                    trace.event("target mode=manual family=" + familyOf(device.getName()));
+                    return device;
+                }
+            }
+        } catch (SecurityException e) {
+            throw new IOException("蓝牙权限已撤销，请重新授权", e);
+        }
+        trace.event("target mode=manual missing");
+        throw new IOException("已选的耳机不在配对列表中，请在设备页重新选择盒音目标");
+    }
+
     private static BluetoothDevice findDevice(BluetoothAdapter adapter, DiagnosticLog.Operation trace) throws IOException {
         try {
             Set<BluetoothDevice> paired = adapter.getBondedDevices();
@@ -351,16 +409,12 @@ final class HuaweiBoxTone {
                     + (adapter.getProfileConnectionState(BluetoothProfile.A2DP) == BluetoothAdapter.STATE_CONNECTED));
             BluetoothDevice huawei = null;
             for (BluetoothDevice device : paired) {
-                String name = device.getName();
-                if (name == null) continue;
-                String normalized = name.toLowerCase(Locale.ROOT);
-                if (normalized.contains("freeclip") || normalized.contains("btft0027")) {
-                    String family = normalized.replaceAll("[\\s-]+", "").contains("freeclip2")
-                            || normalized.contains("btft0027") ? "freeclip2" : "freeclip";
+                String family = familyOf(device.getName());
+                if (family.equals("freeclip") || family.equals("freeclip2")) {
                     trace.event("target family=" + family);
                     return device;
                 }
-                if (huawei == null && normalized.contains("huawei")) huawei = device;
+                if (huawei == null && family.equals("huawei")) huawei = device;
             }
             trace.event(huawei == null ? "target none" : "target family=huawei_fallback");
             return huawei;
@@ -439,7 +493,7 @@ final class HuaweiBoxTone {
     }
     private static byte[] be16(int value) { return new byte[]{(byte)(value >>> 8), (byte)value}; }
 
-    private static byte[] tonePackage(byte[] pcm, String name, byte[] mcu) throws Exception {
+    static byte[] tonePackage(byte[] pcm, String name, byte[] mcu) throws Exception {
         byte[] nameBytes = name.getBytes(StandardCharsets.UTF_8);
         byte[] nameField = new byte[32];
         System.arraycopy(nameBytes, 0, nameField, 0, Math.min(nameBytes.length, 32));

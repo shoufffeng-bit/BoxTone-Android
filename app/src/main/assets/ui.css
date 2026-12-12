@@ -82,6 +82,9 @@ input[type=checkbox] { accent-color:var(--bar); width:17px; height:17px }
 .primaryActions { display:grid; grid-template-columns:1.2fr 1fr; gap:9px }
 .primaryActions button { min-height:48px }
 .toneProgress { margin-top:12px }
+.toneActions { display:flex; gap:8px; margin-top:9px }
+.toneActions button { flex:1; min-height:40px }
+.storageHint { display:block; margin:0 2px 12px; color:var(--accent); font-size:12px; line-height:1.6 }
 .toneProgress small,.volumeStatus { display:block; margin-top:7px }
 .progressTrack { height:7px; background:var(--field); border-radius:99px; overflow:hidden }
 .progressTrack i { display:block; width:0; height:100%; background:var(--bar); transition:width .18s }
@@ -89,8 +92,26 @@ input[type=checkbox] { accent-color:var(--bar); width:17px; height:17px }
 .importDetails { margin-top:5px }
 .importDetails button { min-height:33px }
 .deviceList { font-size:13px; color:var(--sub); overflow-wrap:anywhere }
-.deviceCard .deviceList { border-top:1px solid var(--line); margin-top:13px; padding-top:9px }
-.deviceName { padding:4px 0 }
+.deviceCard .deviceList { border-top:1px solid var(--line); margin-top:11px; padding-top:8px }
+.deviceHint { margin:11px 1px 0; color:var(--sub); font-size:12px; line-height:1.6 }
+.targetBox { display:flex; align-items:center; gap:10px; margin-top:13px; padding:10px 12px; border:1px solid var(--line); border-radius:14px; background:var(--field) }
+.targetMeta { flex:1; min-width:0; display:grid; gap:1px }
+.targetMeta b { font-size:14px; overflow-wrap:anywhere }
+.targetMeta small:first-child { font-size:11px }
+.targetBox button { flex:none; min-height:44px; padding:7px 11px }
+.deviceRow { display:flex; align-items:center; gap:10px; width:100%; min-height:48px; margin-top:7px; padding:9px 12px; border:1px solid var(--line); border-radius:14px; background:var(--panel); color:var(--text); text-align:left }
+.deviceRow .deviceMeta { flex:1; min-width:0; display:grid; gap:1px }
+.deviceRow .deviceMeta b { font-size:14px; overflow-wrap:anywhere }
+.deviceRow .deviceMeta small { font:11px/1.4 ui-monospace,monospace; color:var(--sub); overflow-wrap:anywhere }
+.deviceRow .deviceTag { flex:none; color:var(--sub); font-size:11px }
+.deviceRow.selected { border-color:transparent; background:var(--active); color:var(--accent) }
+.deviceRow.selected .deviceMeta small,.deviceRow.selected .deviceTag { color:var(--accent) }
+.deviceRow.autoRow { border-style:dashed; background:transparent }
+.deviceRow.autoRow.selected { border-style:solid; background:var(--active) }
+.deviceEmpty { padding:9px 2px 2px }
+.targetHint { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:9px 3px 0; color:var(--sub); font-size:12px }
+.targetHint b { color:var(--accent); font-weight:650 }
+.targetHint button { min-height:44px; padding:5px 11px; font-size:12px; background:var(--panel); border:1px solid var(--line) }
 .volumeCard output { flex:none; background:var(--active); font-size:13px; font-weight:700; border-radius:9px; padding:4px 8px }
 input.volumeSlider { margin-top:15px; height:40px }
 .volumeScale { color:var(--sub); font-size:11px }
@@ -115,8 +136,8 @@ nav button { flex:1; display:grid; place-items:center; gap:3px; padding:6px 3px;
 nav button[aria-current=page] { background:var(--active); color:var(--accent) }
 #toast { position:fixed; z-index:3; bottom:83px; left:50%; transform:translateX(-50%); max-width:88%; width:max-content; background:#18382e; color:#fff; padding:9px 14px; border-radius:13px; font-size:13px }
 
-.libraryFilters { display:flex; gap:8px; margin:0 2px 10px }
-.libraryFilters button { min-height:40px; padding:7px 15px; border-radius:30px; background:var(--panel); border:1px solid var(--line); color:var(--sub) }
+.libraryFilters { display:flex; flex-wrap:wrap; gap:8px; margin:0 2px 10px }
+.libraryFilters button { min-height:44px; padding:7px 15px; border-radius:30px; background:var(--panel); border:1px solid var(--line); color:var(--sub) }
 .libraryFilters button[aria-pressed=true] { background:var(--active); color:var(--accent); border-color:transparent }
 .savedHeading { display:flex; align-items:flex-start; justify-content:space-between; gap:10px }
 .savedHeading>div { min-width:0 }

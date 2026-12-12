@@ -23,6 +23,7 @@ public class MainActivity extends Activity {
     private static final String ORIGIN = "https://studio.invalid/";
     private static final int IMPORT = 1, EXPORT = 2, PERMISSIONS = 3, BACKUP = 5, RESTORE_LIBRARY = 6;
     private boolean archiveBusy, webReady;
+    private String currentTab = "edit";
     private File pendingArchive;
     private String archiveCallback;
     private WebView web;
@@ -34,11 +35,17 @@ public class MainActivity extends Activity {
     private boolean videoImportCancelled;
     private BluetoothLeScanner scanner;
     private ScanCallback currentScan;
-    private final Map<String,String> found = new LinkedHashMap<>();
+    private final Map<String,Found> found = new LinkedHashMap<>();
+    private long lastScanPublish;
+    private String pairingAddress = "";
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable pairTimeout = () -> {
+        if (!pairingAddress.isEmpty()) { pairingAddress = ""; publish("配对未完成，请重试"); }
+    };
     private final Runnable finishScan = () -> {stopScan(); publish("扫描结束");};
     private boolean scanAfterGrant;
     private static final int TONE_PERMISSIONS = 4;
+    private static final String DEVICE_PREFS = "device_target";
     private volatile boolean toneBusy;
     private String pendingToneEncoded;
     private boolean pendingRestore;
@@ -46,15 +53,88 @@ public class MainActivity extends Activity {
     private boolean pendingCaseVolumeRequest;
     private Integer pendingCaseVolume;
 
+    private static final class Found {
+        final String name;
+        final int rssi;
+        Found(String name, int rssi) { this.name = name; this.rssi = rssi; }
+    }
+
+    /** 配对结果由系统广播回传，成功后直接设为盒音目标。 */
+    private final BroadcastReceiver bondReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (intent == null || !BluetoothDevice.ACTION_BOND_STATE_CHANGED.equals(intent.getAction())) return;
+            BluetoothDevice device;
+            try { device = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE); }
+            catch (RuntimeException ignored) { return; }
+            if (device == null) return;
+            String address;
+            String name;
+            try { address = device.getAddress(); name = device.getName(); }
+            catch (SecurityException ignored) { return; }
+            if (pairingAddress.isEmpty() || !pairingAddress.equals(address)) return;
+            int state = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR);
+            if (state == BluetoothDevice.BOND_BONDED) {
+                pairingAddress = "";
+                handler.removeCallbacks(pairTimeout);
+                if (name == null || name.trim().isEmpty()) name = "已配对耳机";
+                diagnosticLog.record("pair bonded");
+                found.remove(address);
+                saveTarget(address, name);
+                publish("已配对「" + name + "」，并设为盒音目标");
+            } else if (state == BluetoothDevice.BOND_NONE) {
+                pairingAddress = "";
+                handler.removeCallbacks(pairTimeout);
+                diagnosticLog.record("pair failed");
+                publish("配对失败，请重试");
+            } else if (state == BluetoothDevice.BOND_BONDING) {
+                publish("正在配对，请在系统提示中确认");
+            }
+        }
+    };
+
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         diagnosticLog = DiagnosticLog.get(this);
+        try {
+            IntentFilter bondFilter = new IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED);
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(bondReceiver, bondFilter, Context.RECEIVER_NOT_EXPORTED);
+            else registerReceiver(bondReceiver, bondFilter);
+        } catch (Exception e) { diagnosticLog.record("bond receiver unavailable"); }
         web = new WebView(this);
-        web.setOnApplyWindowInsetsListener((v, in) -> {
-            if (Build.VERSION.SDK_INT >= 35) v.setPadding(in.getSystemWindowInsetLeft(), in.getSystemWindowInsetTop(), in.getSystemWindowInsetRight(), in.getSystemWindowInsetBottom());
-            return in;
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        }
+        web.setOnApplyWindowInsetsListener((v, insets) -> {
+            int left, top, right, bottom;
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets bars = insets.getInsets(
+                        WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                android.graphics.Insets ime = insets.getInsets(WindowInsets.Type.ime());
+                left = bars.left;
+                top = bars.top;
+                right = bars.right;
+                bottom = Math.max(bars.bottom, ime.bottom);
+            } else {
+                left = insets.getSystemWindowInsetLeft();
+                top = insets.getSystemWindowInsetTop();
+                right = insets.getSystemWindowInsetRight();
+                bottom = insets.getSystemWindowInsetBottom();
+                if (Build.VERSION.SDK_INT >= 28 && insets.getDisplayCutout() != null) {
+                    DisplayCutout cutout = insets.getDisplayCutout();
+                    left = Math.max(left, cutout.getSafeInsetLeft());
+                    top = Math.max(top, cutout.getSafeInsetTop());
+                    right = Math.max(right, cutout.getSafeInsetRight());
+                    bottom = Math.max(bottom, cutout.getSafeInsetBottom());
+                }
+            }
+            v.setPadding(left, top, right, bottom);
+            return insets;
         });
         setContentView(web);
+        web.requestApplyInsets();
         if (state != null && state.getString("archiveFile") != null) {
             String name = state.getString("archiveFile");
             if (name.matches("audio-backup-[0-9]+\\.zip")) {
@@ -116,7 +196,7 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new Phone(),"Phone");
         web.loadUrl(ORIGIN+"index.html");
     }
-    private void notifyUser(String text){web.evaluateJavascript("notice("+JSONObject.quote(text)+")",null);}
+    private void notifyUser(String text){if(isDestroyed())return;web.evaluateJavascript("notice("+JSONObject.quote(text)+")",null);}
     public final class Phone {
         @JavascriptInterface public void backupAudio(String library) {
             runOnUiThread(() -> startAudioBackup(library));
@@ -157,12 +237,29 @@ public class MainActivity extends Activity {
             catch (ActivityNotFoundException e) { notifyUser("请安装浏览器后打开仓库地址"); }
         }); }
 
+        @JavascriptInterface public void tab(String id){runOnUiThread(()->{currentTab=id==null||id.isEmpty()?"edit":id;});}
         @JavascriptInterface public void theme(boolean dark){runOnUiThread(()->{
             int bg=dark?0xff121a17:0xfff5f4ee;
-            getWindow().setNavigationBarColor(bg);getWindow().setStatusBarColor(bg);web.setBackgroundColor(bg);
-            getWindow().getDecorView().setSystemUiVisibility(dark?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+            web.setBackgroundColor(bg);
+            if (Build.VERSION.SDK_INT < 35) {
+                getWindow().setNavigationBarColor(bg);getWindow().setStatusBarColor(bg);
+            }
+            if (Build.VERSION.SDK_INT >= 30) {
+                WindowInsetsController controller=getWindow().getInsetsController();
+                if(controller!=null){
+                    int mask=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                    controller.setSystemBarsAppearance(dark?0:mask,mask);
+                }
+            } else {
+                int flags=View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+                if(!dark)flags|=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                getWindow().getDecorView().setSystemUiVisibility(flags);
+            }
         });}
         @JavascriptInterface public void devices(boolean scan){runOnUiThread(()->devicesAction(scan));}
+        @JavascriptInterface public void deviceSummary(){runOnUiThread(()->publish(""));}
+        @JavascriptInterface public void selectDevice(String address){runOnUiThread(()->selectDeviceAction(address));}
+        @JavascriptInterface public void pairDevice(String address){runOnUiThread(()->pairDeviceAction(address));}
         @JavascriptInterface public void settings(){runOnUiThread(()->startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)));}
         @JavascriptInterface public void writeTone(String encoded){runOnUiThread(() -> startToneWrite(encoded, false));}
         @JavascriptInterface public void restoreDefault(){runOnUiThread(() -> startToneWrite(null, true));}
@@ -187,7 +284,7 @@ public class MainActivity extends Activity {
                 byte[] bytes=Base64.decode(encoded,Base64.DEFAULT);
                 if(bytes.length==0||bytes.length%2!=0||bytes.length>93520)throw new IllegalArgumentException();
                 pendingExport=bytes;
-                startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE,title.replaceAll("[^\\p{L}\\p{N}_-]","_")+".pcm"),EXPORT);
+                startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("audio/wav").putExtra(Intent.EXTRA_TITLE,title.replaceAll("[^\\p{L}\\p{N}_-]","_")+".wav"),EXPORT);
             }catch(Exception e){pendingExport=null;notifyUser("无法创建导出文件");}
         });}
     }
@@ -322,11 +419,12 @@ public class MainActivity extends Activity {
             String message;
             try {
                 HuaweiBoxTone.Progress callback = (progress, detail) -> updateTone(progress, detail, true);
-                if (restore) HuaweiBoxTone.restore(callback, trace);
-                else HuaweiBoxTone.write(Base64.decode(data, Base64.DEFAULT), callback, trace);
+                String outcome = null;
+                if (restore) HuaweiBoxTone.restore(selectedDevice(), callback, trace);
+                else outcome = HuaweiBoxTone.write(Base64.decode(data, Base64.DEFAULT), selectedDevice(), callback, trace);
                 trace.event("complete");
                 result = 100;
-                message = restore ? "已恢复默认开盖音" : "传输已结束，请合盖后重新打开试听";
+                message = restore ? "已恢复默认开盖音" : outcome == null ? "传输已结束，请合盖后重新打开试听" : outcome;
             } catch (Exception e) {
                 trace.failure("failed", e);
                 message = e.getMessage() == null ? "操作失败，请检查蓝牙连接" : e.getMessage();
@@ -374,7 +472,7 @@ public class MainActivity extends Activity {
             Integer actual = null;
             String message;
             try {
-                actual = HuaweiBoxTone.caseVolume(volume, detail -> publishCaseVolume(null, detail, true), trace);
+                actual = HuaweiBoxTone.caseVolume(volume, selectedDevice(), detail -> publishCaseVolume(null, detail, true), trace);
                 trace.event("complete");
                 message = volume == null ? "已读取充电盒音量" : "充电盒已返回新音量，请合盖后重新打开试听";
             } catch (Exception e) {
@@ -391,7 +489,10 @@ public class MainActivity extends Activity {
     }
 
     private void updateTone(int percent, String message, boolean busy) {
-        runOnUiThread(() -> web.evaluateJavascript("window.updateTone && updateTone(" + percent + "," + JSONObject.quote(message) + "," + busy + ")", null));
+        runOnUiThread(() -> {
+            if (isDestroyed()) return;
+            web.evaluateJavascript("window.updateTone && updateTone(" + percent + "," + JSONObject.quote(message) + "," + busy + ")", null);
+        });
     }
     @Override protected void onActivityResult(int req,int result,Intent data){
         super.onActivityResult(req,result,data);
@@ -427,7 +528,7 @@ public class MainActivity extends Activity {
             }
         }
         if(req==EXPORT&&pendingExport!=null){
-            if(uri!=null){try(OutputStream out=getContentResolver().openOutputStream(uri,"wt")){out.write(pendingExport);notifyUser("已导出 PCM 文件");}catch(Exception e){notifyUser("导出失败，请重新选择保存位置");}}
+            if(uri!=null){try(OutputStream out=getContentResolver().openOutputStream(uri,"wt")){out.write(AudioArchive.wave(pendingExport));notifyUser("已导出 WAV 文件");}catch(Exception e){notifyUser("导出失败，请重新选择保存位置");}}
             pendingExport=null;
         }
     }
@@ -441,6 +542,7 @@ public class MainActivity extends Activity {
     }
 
     private void updateVideoImport(int percent, String message, boolean busy) {
+        if (isDestroyed()) return;
         web.evaluateJavascript("window.updateImport && updateImport(" + percent + ","
                 + JSONObject.quote(message) + "," + busy + ")", null);
     }
@@ -495,6 +597,66 @@ public class MainActivity extends Activity {
 
     private BluetoothManager manager(){return (BluetoothManager)getSystemService(BLUETOOTH_SERVICE);}
     private boolean granted(String p){return checkSelfPermission(p)==PackageManager.PERMISSION_GRANTED;}
+    private String selectedDevice(){
+        return getSharedPreferences(DEVICE_PREFS, MODE_PRIVATE).getString("address", "");
+    }
+    private String selectedDeviceName(){
+        return getSharedPreferences(DEVICE_PREFS, MODE_PRIVATE).getString("name", "");
+    }
+    private boolean canReadDevices(){return Build.VERSION.SDK_INT < 31 || granted(Manifest.permission.BLUETOOTH_CONNECT);}
+    private void saveTarget(String address, String name) {
+        getSharedPreferences(DEVICE_PREFS, MODE_PRIVATE).edit()
+                .putString("address", address).putString("name", name).apply();
+        diagnosticLog.record("target selected family=" + HuaweiBoxTone.familyOf(name));
+    }
+    /** 保存用户在设备页点选的盒音目标；空地址表示恢复自动匹配。 */
+    private void selectDeviceAction(String address){
+        String target=(address==null?"":address).trim();
+        if(!pairingAddress.isEmpty()){pairingAddress="";handler.removeCallbacks(pairTimeout);}
+        if(target.isEmpty()){
+            getSharedPreferences(DEVICE_PREFS, MODE_PRIVATE).edit().remove("address").remove("name").apply();
+            diagnosticLog.record("target auto");
+            publish("已改为自动选择耳机");
+            return;
+        }
+        if(!canReadDevices()){publish("需要「附近设备」权限才能选择耳机");return;}
+        try{
+            BluetoothManager m=manager();BluetoothAdapter adapter=m==null?null:m.getAdapter();
+            if(adapter==null||!adapter.isEnabled()){publish("请先开启手机蓝牙");return;}
+            for(BluetoothDevice device:adapter.getBondedDevices()){
+                if(!target.equals(device.getAddress()))continue;
+                String name=device.getName();
+                name=name==null||name.trim().isEmpty()?"未命名设备":name;
+                saveTarget(target,name);
+                publish("已将「"+name+"」设为盒音目标");
+                return;
+            }
+            publish("该设备不在配对列表中，请先在系统蓝牙中配对");
+        }catch(SecurityException e){publish("蓝牙权限已撤销，请重新授权");}
+        catch(Exception e){publish("暂时无法读取配对设备，请稍后重试");}
+    }
+    /** 对扫描到的未配对设备发起系统配对，成功后由 bondReceiver 自动选中。 */
+    private void pairDeviceAction(String address){
+        String target=(address==null?"":address).trim();
+        if(!target.matches("(?i)([0-9a-f]{2}:){5}[0-9a-f]{2}")){publish("设备地址无效，请重新扫描");return;}
+        if(Build.VERSION.SDK_INT>=31&&!granted(Manifest.permission.BLUETOOTH_CONNECT)){publish("需要「附近设备」权限才能配对");return;}
+        try{
+            BluetoothManager m=manager();BluetoothAdapter adapter=m==null?null:m.getAdapter();
+            if(adapter==null||!adapter.isEnabled()){publish("请先开启手机蓝牙");return;}
+            BluetoothDevice device=adapter.getRemoteDevice(target);
+            if(device.getBondState()==BluetoothDevice.BOND_BONDED){selectDeviceAction(target);return;}
+            stopScan();
+            pairingAddress=target;
+            handler.removeCallbacks(pairTimeout);
+            handler.postDelayed(pairTimeout,90000);
+            String name=device.getName();
+            if(name==null||name.trim().isEmpty())name="新设备";
+            diagnosticLog.record("pair requested");
+            publish("正在与「"+name+"」配对，请在系统提示中确认");
+            if(!device.createBond()){pairingAddress="";handler.removeCallbacks(pairTimeout);publish("无法发起配对，请确认设备在附近后重试");}
+        }catch(SecurityException e){pairingAddress="";handler.removeCallbacks(pairTimeout);publish("蓝牙权限已撤销，请重新授权");}
+        catch(Exception e){pairingAddress="";handler.removeCallbacks(pairTimeout);publish("无法发起配对，请重试");}
+    }
     private void devicesAction(boolean scan){
         if(scan && currentScan!=null){stopScan();publish("扫描已停止");return;}
         String[] permissions=Build.VERSION.SDK_INT>=31?(scan?new String[]{Manifest.permission.BLUETOOTH_CONNECT,Manifest.permission.BLUETOOTH_SCAN}:new String[]{Manifest.permission.BLUETOOTH_CONNECT}):(scan?new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION}:new String[]{});
@@ -504,26 +666,55 @@ public class MainActivity extends Activity {
             BluetoothAdapter adapter=manager().getAdapter();
             if(adapter==null||!adapter.isEnabled()){publish("请先开启手机蓝牙");return;}
             scanner=adapter.getBluetoothLeScanner();if(scanner==null){publish("手机暂时无法扫描");return;}
-            found.clear();currentScan=new ScanCallback(){
+            found.clear();lastScanPublish=0;currentScan=new ScanCallback(){
                 @Override public void onScanResult(int type,ScanResult r){if(this!=currentScan)return;try{
                     String n=r.getScanRecord()==null?null:r.getScanRecord().getDeviceName();
                     if(n==null)n=r.getDevice().getName();
-                    if(n!=null && found.size()<50){found.put(r.getDevice().getAddress(),n);publish("扫描中…");}
+                    if(n==null)return;
+                    String address=r.getDevice().getAddress();
+                    if(!found.containsKey(address) && found.size()>=50)return;
+                    found.put(address,new Found(n,r.getRssi()));
+                    long now=SystemClock.elapsedRealtime();
+                    if(now-lastScanPublish>=400){lastScanPublish=now;publish("扫描中…");}
                 }catch(SecurityException ignored){}}
                 @Override public void onScanFailed(int error){if(this==currentScan){stopScan();publish("扫描失败，请检查蓝牙或稍后重试");}}
-            };scanner.startScan(currentScan);handler.postDelayed(finishScan,12000);publish("扫描中…");
+            };
+            ScanSettings settings=new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build();
+            scanner.startScan(Collections.emptyList(),settings,currentScan);handler.postDelayed(finishScan,12000);publish("扫描中…");
         }catch(SecurityException e){stopScan();publish("蓝牙权限已撤销，请重新授权");}
         catch(Exception e){stopScan();publish("无法扫描，请检查系统蓝牙设置");}
     }
     private void publish(String msg){
-        JSONObject info=new JSONObject();JSONArray paired=new JSONArray();
+        JSONObject info=new JSONObject();JSONArray paired=new JSONArray();JSONArray nearby=new JSONArray();
         try{
             BluetoothManager m=manager();BluetoothAdapter a=m==null?null:m.getAdapter();
-            if(a!=null && (Build.VERSION.SDK_INT<31||granted(Manifest.permission.BLUETOOTH_CONNECT)) && a.isEnabled()){
-                for(BluetoothDevice d:a.getBondedDevices())paired.put(d.getName()==null?"未命名设备":d.getName());
+            if(a!=null && canReadDevices() && a.isEnabled()){
+                Set<String> connected=new HashSet<>();
+                try{for(BluetoothDevice d:m.getConnectedDevices(BluetoothProfile.A2DP))connected.add(d.getAddress());}
+                catch(Exception ignored){}
+                for(BluetoothDevice d:a.getBondedDevices()){
+                    String name=d.getName();
+                    name=name==null||name.trim().isEmpty()?"未命名设备":name;
+                    JSONObject item=new JSONObject();
+                    item.put("address",d.getAddress());item.put("name",name);
+                    item.put("connected",connected.contains(d.getAddress()));
+                    item.put("supported",HuaweiBoxTone.looksSupported(name));
+                    paired.put(item);
+                }
                 info.put("audio",a.getProfileConnectionState(BluetoothProfile.A2DP)==BluetoothAdapter.STATE_CONNECTED?"已连接蓝牙音频":"未连接蓝牙音频");
             }
-        }catch(SecurityException ignored){}catch(Exception ignored){}try{info.put("paired",paired);info.put("found",new JSONArray(found.values()));info.put("status",msg);info.put("scanning",currentScan!=null);}catch(JSONException ignored){}
+        }catch(SecurityException ignored){}catch(Exception ignored){}
+        for(Map.Entry<String,Found> entry:found.entrySet()){
+            try{
+                Found device=entry.getValue();
+                JSONObject item=new JSONObject();
+                item.put("address",entry.getKey());item.put("name",device.name);item.put("rssi",device.rssi);
+                item.put("supported",HuaweiBoxTone.looksSupported(device.name));
+                nearby.put(item);
+            }catch(JSONException ignored){}
+        }
+        try{info.put("paired",paired);info.put("found",nearby);info.put("selected",selectedDevice());info.put("selectedName",selectedDeviceName());info.put("pairing",pairingAddress);info.put("status",msg);info.put("scanning",currentScan!=null);}catch(JSONException ignored){}
+        if (isDestroyed()) return;
         web.evaluateJavascript("window.updateDevices && updateDevices("+info+")",null);
     }
     @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){
@@ -544,8 +735,15 @@ public class MainActivity extends Activity {
         if(g.length>0)devicesAction(scanAfterGrant);
     }
     private void stopScan(){handler.removeCallbacks(finishScan);if(scanner!=null&&currentScan!=null)try{scanner.stopScan(currentScan);}catch(SecurityException ignored){}catch(Exception ignored){}currentScan=null;scanner=null;}
-    @Override protected void onStop(){super.onStop();if(currentScan!=null){stopScan();publish("扫描已停止");}web.evaluateJavascript("window.stopSound && stopSound()",null);}
+    @Override public void onBackPressed(){
+        if(isDestroyed()){super.onBackPressed();return;}
+        if(!"edit".equals(currentTab)){web.evaluateJavascript("window.navigate && navigate('edit')",null);return;}
+        super.onBackPressed();
+    }
+    @Override protected void onStop(){super.onStop();if(currentScan!=null){stopScan();publish("扫描已停止");}if(!isDestroyed())web.evaluateJavascript("window.stopSound && stopSound()",null);}
     @Override protected void onDestroy() {
+        handler.removeCallbacks(pairTimeout);
+        try { unregisterReceiver(bondReceiver); } catch (Exception ignored) { }
         if (videoImport != null) {
             videoImport.interrupt();
             videoImport = null;

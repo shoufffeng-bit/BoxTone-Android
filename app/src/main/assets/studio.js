@@ -10,7 +10,7 @@ let toastTimer;
 function notice(msg){$('toast').textContent=msg;$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,2700);}
 let tab='edit', audio, source, trackName='', preset='', seq=0, playSeq=0, playing, playButton, peaks=[];
 let start=0, length=0, gain=0, toneBusy=false, activeLibraryId=null, toneDoneTimer;
-let toneOperation, flashAt, favoriteOnly=false, caseVolume=null, volumeBusy=false;
+let toneOperation, flashAt, favoriteOnly=false, caseVolume=null, volumeBusy=false, tonePercent=0, lastToneWrite=null;
 const ctx=()=>audio||(audio=new AudioContext());
 const fmt=v=>v.toFixed(2)+' s';
 for(const [id,title,icon] of [['edit','编辑','wave'],['library','音效库','grid'],['device','设备','headphones'],['profile','设置','settings']]){
@@ -20,10 +20,12 @@ document.querySelectorAll('[data-icon]').forEach(e=>e.innerHTML=svg(e.dataset.ic
 function navigate(id){
  stopSound();
  tab=id;
+ window.Phone?.tab?.(id);
  document.querySelectorAll('main').forEach(page=>page.hidden=page.id!==id);
  document.querySelectorAll('nav button').forEach(button=>button.setAttribute('aria-current',button.dataset.page===id?'page':'false'));
  if(id==='library')renderLibrary();
  if(id==='profile' && $('diagnosticDetails').open)refreshDiagnosticLog();
+ if(id==='device'&&window.Phone)Phone.devices(false);
  $(id).querySelector('.pageContent').scrollTop=0;
  if(id==='edit')requestAnimationFrame(draw);
 }
@@ -88,6 +90,7 @@ function syncDeviceControls(){
  $('writeTone').disabled=pending;
  $('restoreTone').disabled=pending;
  $('readCaseVolume').disabled=pending;
+ $('scan').disabled=pending;
  $('caseVolume').disabled=pending||caseVolume===null;
  $('applyCaseVolume').disabled=$('caseVolume').disabled||+$('caseVolume').value===caseVolume;
  document.querySelectorAll('.libraryWrite').forEach(button=>button.disabled=pending);
@@ -102,6 +105,13 @@ function clearToneProgress(){
 function updateTone(percent,message,busy){
  clearTimeout(toneDoneTimer);
  toneBusy=!!busy;
+ if(toneBusy){
+  const shown=Math.max(tonePercent,Math.max(0,Math.min(100,percent||0)));
+  tonePercent=shown;
+  percent=shown;
+ }else{
+  tonePercent=Math.max(0,Math.min(100,percent||0));
+ }
  if(toneOperation==='restore'){
   $('restoreStatus').hidden=false;
   $('restoreStatus').textContent=message;
@@ -111,8 +121,13 @@ function updateTone(percent,message,busy){
   $('toneProgressPanel').hidden=activeLibraryId!==null;
   updateLibraryProgress(percent,message,busy);
   if(toneBusy&&percent===100&&flashAt===undefined)flashAt=performance.now();
+  $('toneActions').hidden=!(!toneBusy&&percent<100&&toneOperation==='write'&&activeLibraryId===null);
  }
  syncDeviceControls();
+ if(!busy&&percent<100&&message){
+  notice(message);
+  if(toneOperation!=='restore'&&activeLibraryId===null)$('toneProgressPanel').scrollIntoView({block:'nearest'});
+ }
  if(!busy&&percent>=100){
   if(flashAt!==undefined)notice(message);
   const remaining=flashAt===undefined?3000:Math.max(0,3000-(performance.now()-flashAt));
@@ -125,11 +140,15 @@ function beginToneOperation(operation,libraryId=null){
  toneOperation=operation;
  activeLibraryId=libraryId;
  flashAt=undefined;
+ tonePercent=0;
+ $('toneActions').hidden=true;
+ stopSound();
  updateTone(0,operation==='restore'?'准备恢复默认盒音':'正在准备写入',true);
 }
 function writeEncoded(data,libraryId=null){
  if(!window.Phone){notice('请在 Android 应用中使用盒音写入');return;}
  if(toneBusy||volumeBusy)return;
+ lastToneWrite={data,libraryId};
  beginToneOperation('write',libraryId);
  try{Phone.writeTone(data);}catch{updateTone(0,'无法开始写入，请重试',false);}
 }
@@ -141,17 +160,30 @@ $('restoreTone').onclick=()=>{
 };
 const from64=s=>Uint8Array.from(atob(s),ch=>ch.charCodeAt(0));
 $('original').onclick=()=>listen($('original'),()=>source);$('processed').onclick=()=>listen($('processed'),async()=>asBuffer(await renderPCM()));
-const storeKey='boxsound.saved.v1';function entries(){return JSON.parse(localStorage.getItem(storeKey)||'[]');}
-$('save').onclick=async()=>{try{const name=trackName,data=to64(await renderPCM()),list=entries();list.unshift({id:Date.now(),name,data,note:''});localStorage.setItem(storeKey,JSON.stringify(list));notice('选段已保存到音效库');}catch{notice('保存失败，请检查音频或清理音效库空间');}};
+const storeKey='boxsound.saved.v1',LIBRARY_LIMIT=5*1024*1024;let libraryCache=null;
+function entries(){
+ if(libraryCache)return libraryCache;
+ try{const parsed=JSON.parse(localStorage.getItem(storeKey)||'[]');libraryCache=Array.isArray(parsed)?parsed:[];}catch{libraryCache=[];}
+ return libraryCache;
+}
+function saveEntries(list){localStorage.setItem(storeKey,JSON.stringify(list));libraryCache=list;}
+function pcmSize(data){
+ const n=data?data.length:0;
+ if(!n)return 0;
+ let pad=0;
+ if(data.charCodeAt(n-1)===61){pad=1;if(n>1&&data.charCodeAt(n-2)===61)pad=2;}
+ return Math.max(0,Math.floor(n*3/4)-pad);
+}
+function sizeLabel(bytes){return bytes>=1024*1024?(bytes/1024/1024).toFixed(1)+' MB':(bytes/1024).toFixed(1)+' KB';}
+$('save').onclick=async()=>{try{const name=trackName,data=to64(await renderPCM()),list=entries().slice();list.unshift({id:Date.now(),name,data,note:''});saveEntries(list);notice('选段已保存到音效库');}catch{notice('保存失败，请检查音频或清理音效库空间');}};
 function exportFile(name,data){if(window.Phone)Phone.exportRaw(name,data);else notice('请在 Android 应用中导出');}
 $('export').onclick=async()=>{try{const name=trackName;exportFile(name,to64(await renderPCM()));}catch{notice('无法生成选段');}};
 function updateLibraryProgress(percent,message,busy){if(activeLibraryId===null)return;const el=$('libProgress-'+activeLibraryId);if(!el)return;el.hidden=false;el.querySelector('.progressTrack i').style.width=Math.max(0,Math.min(100,percent||0))+'%';el.querySelector('small').textContent=message||'';el.setAttribute('aria-busy',busy?'true':'false');}
 function updateSavedSound(id,changes){
- const list=entries(),item=list.find(entry=>entry.id===id);
- if(!item)return;
- Object.assign(item,changes);
- localStorage.setItem(storeKey,JSON.stringify(list));
- renderLibrary();
+ const list=entries().slice(),index=list.findIndex(entry=>entry.id===id);
+ if(index<0)return;
+ list[index]=Object.assign({},list[index],changes);
+ try{saveEntries(list);renderLibrary();}catch{notice('保存失败，请清理音效库空间后重试');}
 }
 function noteEditor(item){
  const block=document.createElement('div');
@@ -173,11 +205,10 @@ function renderLibrary(){
   (item.name+' '+(item.note||'')).toLowerCase().includes(query));
  box.replaceChildren();
  for(const item of results){
-  const bytes=from64(item.data);
   const card=document.createElement('article');
   const heading=document.createElement('div');heading.className='savedHeading';
   const title=document.createElement('div');
-  title.append(text('h3',item.name),text('small',fmt(bytes.length/(2*rate))+' · PCM'));
+  title.append(text('h3',item.name),text('small',fmt(pcmSize(item.data)/(2*rate))+' · PCM'));
   const favorite=button('',()=>updateSavedSound(item.id,{favorite:!item.favorite}));
   favorite.className='starButton';favorite.innerHTML=svg('star');
   favorite.setAttribute('aria-pressed',String(!!item.favorite));
@@ -188,11 +219,11 @@ function renderLibrary(){
   const track=document.createElement('div');track.className='progressTrack';track.append(document.createElement('i'));
   progress.append(track,text('small',''));card.append(progress);
   const actions=document.createElement('div');actions.className='savedActions';
-  const play=button('▷ 试听',()=>listen(play,()=>asBuffer(bytes)));
+  const play=button('▷ 试听',()=>listen(play,()=>asBuffer(from64(item.data))));
   const write=button('写入盒音',()=>writeEncoded(item.data,item.id));write.className='libraryWrite accentButton';
   const remove=button('删除',()=>{
    if(!confirm('删除这个已保存的选段？'))return;
-   localStorage.setItem(storeKey,JSON.stringify(entries().filter(x=>x.id!==item.id)));renderLibrary();
+   try{saveEntries(entries().filter(x=>x.id!==item.id));renderLibrary();}catch{notice('删除失败，请重试');}
   });
   remove.className='deleteButton';
   actions.append(play,write,button('导出',()=>exportFile(item.name,item.data)),remove);
@@ -203,7 +234,11 @@ function renderLibrary(){
   const empty=text('article',message);empty.className='empty';box.append(empty);
  }
  $('count').textContent=list.length+' 个';
- $('storage').textContent=(list.reduce((sum,item)=>sum+from64(item.data).length,0)/1024).toFixed(1)+' KB';
+ const total=list.reduce((sum,item)=>sum+pcmSize(item.data),0);
+ $('storage').textContent=sizeLabel(total);
+ const near=total>LIBRARY_LIMIT*.7;
+ $('storageHint').hidden=!near;
+ if(near)$('storageHint').textContent='已用 '+sizeLabel(total)+'，接近浏览器约 5 MB 的存储上限，建议先打包备份，再清理未收藏音效。';
  $('allSounds').setAttribute('aria-pressed',String(!favoriteOnly));
  $('favoritesOnly').setAttribute('aria-pressed',String(favoriteOnly));
  syncDeviceControls();
@@ -211,9 +246,17 @@ function renderLibrary(){
   updateLibraryProgress(parseInt($('toneBar').style.width)||0,$('toneStatus').textContent,toneBusy);
  }
 }
-$('librarySearch').oninput=renderLibrary;
+let searchTimer;
+$('librarySearch').oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(renderLibrary,120);};
 $('allSounds').onclick=()=>{favoriteOnly=false;renderLibrary();};
 $('favoritesOnly').onclick=()=>{favoriteOnly=true;renderLibrary();};
+$('cleanupUnfavorites').onclick=()=>{
+ const list=entries(),keep=list.filter(item=>item.favorite),removed=list.length-keep.length;
+ if(!removed){notice('没有可清理的未收藏音效');return;}
+ if(!confirm('删除 '+removed+' 个未收藏音效？此操作不可撤销，建议先打包备份。'))return;
+ try{saveEntries(keep);favoriteOnly=false;$('librarySearch').value='';renderLibrary();notice('已清理 '+removed+' 个未收藏音效');}
+ catch{notice('清理失败，请稍后重试');}
+};
 
 let archiveBusy = false;
 function setArchiveBusy(busy, message) {
@@ -280,7 +323,7 @@ function restoreAudioLibrary(sounds) {
    seen.add(key);
   }
   if (current.length + added.length > 1000) throw new Error('合并后音效过多');
-  if (added.length) localStorage.setItem(storeKey, JSON.stringify([...added, ...current]));
+  if (added.length) saveEntries([...added, ...current]);
  } catch (error) {
   finishArchive(error.name === 'QuotaExceededError' ? '空间不足，恢复未完成，请清理音效库后重试' : '恢复失败，请检查备份格式、音效数量和现有音效库');
   return;
@@ -301,7 +344,83 @@ for (const [id, original] of [['projectRepo', false], ['originalRepo', true]]) {
  };
 }
 
-function updateDevices(info){$('audioState').textContent=info.audio||'蓝牙设备';$('scanState').textContent=info.status;$('scan').textContent=info.scanning?'停止扫描':'开始扫描';for(const key of ['found','paired']){const host=$(key);host.replaceChildren();for(const n of info[key]){const r=text('div',n);r.className='deviceName';host.append(r);}if(!info[key].length)host.textContent=key==='paired'?'尚未读到配对设备':info.scanning?'正在搜索设备…':'暂无附近设备';}}
+let deviceState={paired:[],found:[],selected:'',selectedName:'',pairing:'',scanning:false};
+function selectTarget(address){
+ if(!window.Phone){notice('请在 Android 应用中切换盒音目标');return;}
+ if(toneBusy||volumeBusy){notice('请等当前操作结束后再切换盒音目标');return;}
+ try{Phone.selectDevice(address||'');}catch{notice('暂时无法切换盒音目标，请重试');}
+}
+function deviceRow(item,known){
+ const row=document.createElement('button');row.type='button';row.className='deviceRow';
+ const meta=document.createElement('span');meta.className='deviceMeta';
+ meta.append(text('b',item.name||'未命名设备'),text('small',(item.address||'')+(item.connected?' · 已连接':'')+(item.rssi===undefined||item.rssi===null?'':' · '+item.rssi+' dBm')));
+ const tag=text('span',known?(item.supported?'可选':'其他设备'):'配对');
+ tag.className='deviceTag';
+ row.append(meta,tag);
+ return row;
+}
+function byPreference(list){
+ return [...list].sort((a,b)=>((b.supported?1:0)-(a.supported?1:0))||String(a.name).localeCompare(String(b.name),'zh'));
+}
+function bySignal(list){
+ return [...list].sort((a,b)=>((b.rssi??-999)-(a.rssi??-999))||String(a.name).localeCompare(String(b.name),'zh'));
+}
+function pairTarget(item){
+ if(!window.Phone){notice('请在 Android 应用中配对');return;}
+ if(toneBusy||volumeBusy){notice('请等当前操作结束后再配对');return;}
+ if(!item.address){notice('设备地址无效，请重新扫描');return;}
+ notice('已发起配对，请在系统提示中确认');
+ try{Phone.pairDevice(item.address);}catch{notice('暂时无法发起配对，请重试');}
+}
+function updateDevices(info){
+ const previousSelected=deviceState.selected;
+ deviceState={paired:Array.isArray(info.paired)?info.paired:[],found:Array.isArray(info.found)?info.found:[],selected:info.selected||'',selectedName:info.selectedName||'',pairing:info.pairing||'',scanning:!!info.scanning};
+ $('audioState').textContent=info.audio||'蓝牙设备';
+ $('scanState').textContent=info.status||'选择盒音目标并查看连接状态';
+ $('scan').textContent=deviceState.scanning?'停止扫描':'开始扫描';
+ const target=deviceState.paired.find(item=>item.address===deviceState.selected);
+ const chosen=target?target.name:deviceState.selected?deviceState.selectedName||'已选设备':'';
+ $('targetName').textContent=chosen||'自动选择';
+ $('targetDetail').textContent=target?(target.address+(target.connected?' · 已连接':'')+(target.supported?'':' · 未识别为华为耳机')):deviceState.selected?'不在配对列表中，请重新选择':'优先匹配 FreeClip / 华为耳机';
+ $('autoTarget').hidden=!deviceState.selected;
+ $('writeTarget').textContent=chosen||'自动选择';
+ const host=$('paired');host.replaceChildren();
+ const auto=document.createElement('button');auto.type='button';auto.className='deviceRow autoRow'+(deviceState.selected?'':' selected');auto.setAttribute('aria-pressed',String(!deviceState.selected));
+ const autoMeta=document.createElement('span');autoMeta.className='deviceMeta';
+ autoMeta.append(text('b','自动选择'),text('small','按名称优先匹配 FreeClip / 华为耳机'));
+ const autoTag=text('span',deviceState.selected?'改回自动':'当前目标');autoTag.className='deviceTag';
+ auto.append(autoMeta,autoTag);
+ auto.onclick=()=>{if(deviceState.selected)selectTarget('');};
+ host.append(auto);
+ const paired=byPreference(deviceState.paired);
+ for(const item of paired){
+  const row=deviceRow(item,true),on=item.address===deviceState.selected;
+  if(on){row.classList.add('selected');row.querySelector('.deviceTag').textContent='当前目标';}
+  row.setAttribute('aria-pressed',String(on));
+  row.onclick=()=>{if(!on)selectTarget(item.address);};
+  host.append(row);
+ }
+ if(!paired.length){const empty=text('div','尚未读到配对设备，请先在系统蓝牙中配对耳机。');empty.className='deviceEmpty';host.append(empty);}
+ const foundHost=$('found');foundHost.replaceChildren();
+ for(const item of bySignal(deviceState.found)){
+  const known=deviceState.paired.some(entry=>entry.address===item.address);
+  const pairing=deviceState.pairing===item.address;
+  const row=deviceRow(item,known);
+  if(pairing){row.disabled=true;row.querySelector('.deviceTag').textContent='配对中…';}
+  else if(item.address===deviceState.selected){row.classList.add('selected');row.querySelector('.deviceTag').textContent='当前目标';}
+  row.onclick=()=>{if(pairing)return;if(known)selectTarget(item.address);else pairTarget(item);};
+  foundHost.append(row);
+ }
+ if(!deviceState.found.length)foundHost.textContent=deviceState.scanning?'正在搜索设备…':'暂无附近设备';
+ if(previousSelected!==deviceState.selected && !toneBusy && !volumeBusy && caseVolume!==null){
+  caseVolume=null;
+  $('caseVolume').value=0;
+  showVolume(null);
+  $('caseVolumeStatus').textContent='已切换盒音目标，请重新读取音量。';
+  syncDeviceControls();
+ }
+}
+window.updateDevices=updateDevices;
 function refreshDiagnosticLog() {
  const output = $('diagnosticOutput');
  const status = $('diagnosticStatus');
@@ -331,11 +450,17 @@ $('diagnosticDetails').addEventListener('toggle', () => {
 $('refreshDiagnostics').onclick = refreshDiagnosticLog;
 $('shareDiagnostics').onclick = () => window.Phone?.shareDiagnosticLog();
 $('clearDiagnostics').onclick = () => window.Phone?.clearDiagnosticLog();
-$('deviceDiagnostics').onclick = () => {
+function showDiagnostics(){
  navigate('profile');
  $('diagnosticDetails').open = true;
  refreshDiagnosticLog();
  $('diagnostics').scrollIntoView({block:'start'});
+}
+$('deviceDiagnostics').onclick = showDiagnostics;
+$('toneDiagnostics').onclick = showDiagnostics;
+$('retryTone').onclick = () => {
+ if(!lastToneWrite||toneBusy||volumeBusy)return;
+ writeEncoded(lastToneWrite.data,lastToneWrite.libraryId);
 };
 
 function showVolume(value){
@@ -359,6 +484,8 @@ $('caseVolume').oninput=()=>{
 };
 function requestVolume(volume){
  if(!window.Phone){notice('请在 Android 应用中调节开盖音量');return;}
+ if(toneBusy||volumeBusy)return;
+ stopSound();
  updateCaseVolume(null,volume===null?'正在读取充电盒音量…':'正在应用音量…',true);
  try{
   if(volume===null)Phone.readCaseVolume();
@@ -369,5 +496,9 @@ $('readCaseVolume').onclick=()=>requestVolume(null);
 $('applyCaseVolume').onclick=()=>requestVolume(+$('caseVolume').value);
 window.updateCaseVolume=updateCaseVolume;
 $('settings').onclick=()=>window.Phone?.settings();$('refresh').onclick=()=>window.Phone?.devices(false);$('scan').onclick=()=>window.Phone?.devices(true);
-window.addEventListener('resize',draw);document.addEventListener('visibilitychange',()=>{if(document.hidden)stopSound();});theme(localStorage.getItem('appearance')||'system');navigate('edit');loadTone('clear');
+$('autoTarget').onclick=()=>selectTarget('');
+$('changeTarget').onclick=()=>navigate('device');
+window.addEventListener('resize',draw);document.addEventListener('visibilitychange',()=>{if(document.hidden)stopSound();});theme(localStorage.getItem('appearance')||'system');
+try{window.Phone?.deviceSummary?.();}catch{}
+navigate('edit');loadTone('clear');
 
