@@ -9,12 +9,14 @@ import android.provider.OpenableColumns;
 import android.database.Cursor;
 import android.content.*;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.*;
 import android.provider.Settings;
 import android.util.Base64;
 import android.view.*;
 import android.webkit.*;
+import android.widget.FrameLayout;
 import org.json.*;
 import java.io.*;
 import java.util.*;
@@ -27,6 +29,7 @@ public class MainActivity extends Activity {
     private File pendingArchive;
     private String archiveCallback;
     private WebView web;
+    private FrameLayout root;
     private DiagnosticLog diagnosticLog;
     private ValueCallback<Uri[]> fileChoice;
     private byte[] pendingExport;
@@ -101,13 +104,19 @@ public class MainActivity extends Activity {
             else registerReceiver(bondReceiver, bondFilter);
         } catch (Exception e) { diagnosticLog.record("bond receiver unavailable"); }
         web = new WebView(this);
+        root = new FrameLayout(this);
+        root.addView(web, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
+        root.setBackgroundColor(night ? 0xff121a17 : 0xfff5f4ee);
         if (Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
         } else {
             getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                     | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
         }
-        web.setOnApplyWindowInsetsListener((v, insets) -> {
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
             int left, top, right, bottom;
             if (Build.VERSION.SDK_INT >= 30) {
                 android.graphics.Insets bars = insets.getInsets(
@@ -131,10 +140,10 @@ public class MainActivity extends Activity {
                 }
             }
             v.setPadding(left, top, right, bottom);
-            return insets;
+            return Build.VERSION.SDK_INT >= 30 ? WindowInsets.CONSUMED : insets.consumeSystemWindowInsets();
         });
-        setContentView(web);
-        web.requestApplyInsets();
+        setContentView(root);
+        root.requestApplyInsets();
         if (state != null && state.getString("archiveFile") != null) {
             String name = state.getString("archiveFile");
             if (name.matches("audio-backup-[0-9]+\\.zip")) {
@@ -240,7 +249,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void tab(String id){runOnUiThread(()->{currentTab=id==null||id.isEmpty()?"edit":id;});}
         @JavascriptInterface public void theme(boolean dark){runOnUiThread(()->{
             int bg=dark?0xff121a17:0xfff5f4ee;
-            web.setBackgroundColor(bg);
+            root.setBackgroundColor(bg);web.setBackgroundColor(bg);
             if (Build.VERSION.SDK_INT < 35) {
                 getWindow().setNavigationBarColor(bg);getWindow().setStatusBarColor(bg);
             }
