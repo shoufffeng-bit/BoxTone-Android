@@ -86,9 +86,10 @@
     <header><h1>音效库</h1><p>已保存 <span id="count">0 个</span> · <span id="storage">0 KB</span></p></header>
     <div class="pageContent">
       <article class="backupCard">
-        <h3>音频打包与恢复</h3>
-        <p>将全部音效、名称、备注和收藏打包为 ZIP。恢复时合并到音效库，自动跳过重复内容。</p>
+        <h3>音频打包、分享与恢复</h3>
+        <p>将全部音效、名称、备注和收藏打包为 ZIP，可保存到本机或通过系统分享给好友。恢复时自动跳过重复内容。</p>
         <div class="pair"><button id="backupAudio" class="accentButton">一键打包音频</button><button id="restoreAudio">恢复音频</button></div>
+        <div class="pair"><button id="shareAudioBackup" class="accentButton">分享音频备份</button></div>
         <small id="archiveStatus" class="volumeStatus" aria-live="polite"></small>
       </article>
       <label class="searchBox"><i data-icon="search"></i><input id="librarySearch" type="search" placeholder="搜索名称或备注" aria-label="搜索名称或备注"></label>
@@ -104,7 +105,7 @@
   <main id="profile" hidden>
     <header><h1>设置</h1></header>
     <div class="pageContent">
-      <article class="identity"><i data-icon="box"></i><div><h2>盒音工坊</h2><small>版本 0.3.14</small></div></article>
+      <article class="identity"><i data-icon="box"></i><div><h2>盒音工坊</h2><small>版本 0.3.15</small></div></article>
       <article class="projectInfo">
         <h3>关于安卓移植版</h3>
         <p>安卓移植作者 · 守锋藏拙</p>

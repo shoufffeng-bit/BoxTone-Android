@@ -202,7 +202,10 @@ public class MainActivity extends Activity {
     private void notifyUser(String text){if(isDestroyed())return;web.evaluateJavascript("notice("+JSONObject.quote(text)+")",null);}
     public final class Phone {
         @JavascriptInterface public void backupAudio(String library) {
-            runOnUiThread(() -> startAudioBackup(library));
+            runOnUiThread(() -> startAudioBackup(library, false));
+        }
+        @JavascriptInterface public void shareAudioBackup(String library) {
+            runOnUiThread(() -> startAudioBackup(library, true));
         }
         @JavascriptInterface public void restoreAudio() { runOnUiThread(() -> {
             if (archiveBusy) return;
@@ -301,34 +304,50 @@ public class MainActivity extends Activity {
         archiveScript("window.finishArchive && finishArchive(" + JSONObject.quote(message) + ")");
     }
 
-    private void startAudioBackup(String library) {
+    private void startAudioBackup(String library, boolean share) {
         if (archiveBusy) return;
         archiveBusy = true;
         new Thread(() -> {
-            File archive = new File(getCacheDir(), "audio-backup-" + System.nanoTime() + ".zip");
+            File archive = null;
             try {
+                archive = share ? AudioShareCache.create(getCacheDir())
+                        : new File(getCacheDir(), "audio-backup-" + System.nanoTime() + ".zip");
                 try (OutputStream output = new FileOutputStream(archive)) {
                     AudioArchive.write(output, library);
                 }
-                runOnUiThread(() -> {
-                    if (isDestroyed()) { archive.delete(); return; }
-                    pendingArchive = archive;
-                    try {
-                        String date = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date());
-                        Intent save = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                                .setType("application/zip").putExtra(Intent.EXTRA_TITLE, "盒音工坊-音频备份-" + date + ".zip");
-                        startActivityForResult(save, BACKUP);
-                    } catch (Exception e) {
-                        archive.delete();
-                        pendingArchive = null;
-                        finishArchive("无法选择备份保存位置，请重试");
-                    }
-                });
+                File readyArchive = archive;
+                runOnUiThread(() -> openAudioBackup(readyArchive, share));
             } catch (Exception e) {
-                archive.delete();
+                if (archive != null) archive.delete();
                 runOnUiThread(() -> finishArchive("打包失败，请检查音效数据和可用空间"));
             }
         }, "audio-library-backup").start();
+    }
+
+    private void openAudioBackup(File archive, boolean share) {
+        if (isFinishing() || isDestroyed()) { archive.delete(); return; }
+        try {
+            String date = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date());
+            String name = "盒音工坊-音频备份-" + date + ".zip";
+            if (share) {
+                Uri uri = AudioBackupProvider.getUriForFile(this, getPackageName() + ".audio-share", archive, name);
+                Intent send = new Intent(Intent.ACTION_SEND).setType("application/zip")
+                        .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                send.setClipData(ClipData.newRawUri(name, uri));
+                startActivity(Intent.createChooser(send, "分享音频备份"));
+                // The receiving app may read the ZIP after our activity resumes.
+                finishArchive("未显示 QQ 或微信？可先保存 ZIP，再在聊天中作为文件发送。");
+            } else {
+                pendingArchive = archive;
+                Intent save = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("application/zip").putExtra(Intent.EXTRA_TITLE, name);
+                startActivityForResult(save, BACKUP);
+            }
+        } catch (Exception e) {
+            archive.delete();
+            pendingArchive = null;
+            finishArchive(share ? "无法打开分享面板，请先保存 ZIP 后再发送" : "无法选择备份保存位置，请重试");
+        }
     }
 
     private void saveAudioBackup(Uri uri) {

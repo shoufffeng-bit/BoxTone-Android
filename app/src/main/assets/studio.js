@@ -262,6 +262,7 @@ let archiveBusy = false;
 function setArchiveBusy(busy, message) {
  archiveBusy = busy;
  $('backupAudio').disabled = busy;
+ $('shareAudioBackup').disabled = busy;
  $('restoreAudio').disabled = busy;
  $('archiveStatus').textContent = message;
 }
@@ -284,16 +285,20 @@ function validateSavedSounds(list) {
   return {name:item.name, data:item.data, note:item.note || '', favorite:item.favorite || false};
  });
 }
-$('backupAudio').onclick = () => {
+function packageAudioFor(share) {
  if (archiveBusy) return;
- if (!window.Phone) { notice('请在 Android 应用中打包音频'); return; }
+ if (!window.Phone) { notice('请在 Android 应用中保存或分享音频备份'); return; }
  try {
   const list = validateSavedSounds(entries());
   if (!list.length) { finishArchive('音效库为空，请先保存音效'); return; }
-  setArchiveBusy(true, '正在打包全部音效，请选择 ZIP 保存位置…');
-  Phone.backupAudio(JSON.stringify(list));
+  const payload = JSON.stringify(list);
+  setArchiveBusy(true, share ? '正在打包全部音效，准备打开分享面板…' : '正在打包全部音效，请选择 ZIP 保存位置…');
+  if (share) Phone.shareAudioBackup(payload);
+  else Phone.backupAudio(payload);
  } catch { finishArchive('无法打包，请检查音效库数据'); }
-};
+}
+$('backupAudio').onclick = () => packageAudioFor(false);
+$('shareAudioBackup').onclick = () => packageAudioFor(true);
 $('restoreAudio').onclick = () => {
  if (archiveBusy) return;
  if (!window.Phone) { notice('请在 Android 应用中恢复音频'); return; }

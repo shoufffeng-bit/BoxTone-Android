@@ -15,8 +15,8 @@ android {
         applicationId 'com.example.freeclipsound'
         minSdk 26
         targetSdk 35
-        versionCode 14
-        versionName '0.3.14'
+        versionCode 15
+        versionName '0.3.15'
     }
     sourceSets.main.java.srcDir encoderSources
 }
@@ -24,6 +24,7 @@ android {
 tasks.named('preBuild').configure { dependsOn unpackEncoderSources }
 
 dependencies {
+    implementation 'androidx.core:core:1.15.0'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20240303'
 }
