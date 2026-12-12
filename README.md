@@ -6,6 +6,16 @@
 - 灵感来源于 [Kurasen/BoxTone](https://github.com/Kurasen/BoxTone)，该项目为鸿蒙原版。
 - 安卓项目仓库为 [shoufffeng-bit/BoxTone-Android](https://github.com/shoufffeng-bit/BoxTone-Android)。
 
+## 免责声明
+
+盒音工坊是独立开发的第三方工具，非华为官方应用。文中品牌和型号仅用于说明设备兼容性，相关商标归各自权利人所有。
+
+- **设备兼容性**：软件按现状提供。识别到耳机型号不代表当前固件支持自定义盒音。蓝牙中断或固件差异可能导致写入失败、提示音异常或原有设置被覆盖。项目不保证所有设备均可写入或恢复原有设置。
+- **操作风险**：请仅操作本人拥有或获准管理的设备。写入前请核对目标耳机、备份音效库并保持连接稳定。音效库备份只包含应用内保存的音效及相关信息，无法还原充电盒此前的设置。
+- **音频与隐私**：请确认你有权使用和分享相关音频。发送备份或诊断日志前，请检查音频、备注和设备信息，避免泄露隐私。
+
+请自行评估上述风险后再使用。本声明不限制用户依法享有的权利，也不排除依法不能免除的责任。
+
 ## 下载
 
 当前版本为 **0.3.17**，最低支持 Android 8.0。[下载 0.3.17 调试版 APK](https://github.com/shoufffeng-bit/BoxTone-Android/releases/download/v0.3.17/BoxTone-Android-0.3.17-debug.apk) · [查看更新说明](https://github.com/shoufffeng-bit/BoxTone-Android/releases/latest)。安装包沿用 0.3.15 的应用包名和调试签名，可覆盖安装。
