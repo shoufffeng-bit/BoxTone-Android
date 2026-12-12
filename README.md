@@ -8,7 +8,7 @@
 
 ## 下载
 
-当前版本为 **0.3.15**，最低支持 Android 8.0。请在 [Releases](https://github.com/shoufffeng-bit/BoxTone-Android/releases/latest) 下载 `BoxTone-Android-0.3.15-debug.apk`。安装包沿用之前的应用包名和调试签名，可覆盖安装。
+当前版本为 **0.3.17**，最低支持 Android 8.0。[下载 0.3.17 调试版 APK](https://github.com/shoufffeng-bit/BoxTone-Android/releases/download/v0.3.17/BoxTone-Android-0.3.17-debug.apk) · [查看更新说明](https://github.com/shoufffeng-bit/BoxTone-Android/releases/latest)。安装包沿用 0.3.15 的应用包名和调试签名，可覆盖安装。
 
 ## APK 体积变化
 
