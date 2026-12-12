@@ -366,19 +366,44 @@ final class HuaweiBoxTone {
     }
 
     /** 按设备名称识别耳机系列，供自动选择与界面提示共用。 */
+    // BoxTone DeviceSupport.SUPPORTED. Firmware capabilities are checked separately.
+    enum Model {
+        CLIP2("FreeClip 2", "BTFT0027"),
+        BUDS6("FreeBuds 6", "BTFT0020"),
+        PRO5("FreeBuds Pro 5", "BTFT0023"),
+        BUDS7("FreeBuds 7", "BTFT0028");
+
+        final String label;
+        final java.util.regex.Pattern pattern;
+
+        Model(String label, String code) {
+            this.label = label;
+            String name = label.replace(" ", "[\\s_-]*");
+            pattern = java.util.regex.Pattern.compile("(?<![a-z0-9])(?:" + name + "|" + code
+                    + ")(?![a-z0-9]|[\\s_-]+i\\b)", java.util.regex.Pattern.CASE_INSENSITIVE);
+        }
+    }
+
+    static String modelLabel(String name) {
+        if (name != null) for (Model model : Model.values()) {
+            if (model.pattern.matcher(name).find()) return model.label;
+        }
+        return null;
+    }
+
     static String familyOf(String name) {
         if (name == null) return "unknown";
+        String label = modelLabel(name);
+        if (label != null) return label.replace(" ", "").toLowerCase(Locale.ROOT);
         String normalized = name.toLowerCase(Locale.ROOT);
         String compact = normalized.replaceAll("[\\s-]+", "");
-        if (compact.contains("freeclip2") || normalized.contains("btft0027")) return "freeclip2";
         if (compact.contains("freeclip")) return "freeclip";
         if (normalized.contains("huawei")) return "huawei";
         return "other";
     }
 
     static boolean looksSupported(String name) {
-        String family = familyOf(name);
-        return !"other".equals(family) && !"unknown".equals(family);
+        return modelLabel(name) != null;
     }
 
     /** 用户手动指定了目标设备时必须使用该设备，否则回退到按名称自动匹配。 */
@@ -407,17 +432,15 @@ final class HuaweiBoxTone {
             Set<BluetoothDevice> paired = adapter.getBondedDevices();
             trace.event("paired count=" + paired.size() + " a2dp="
                     + (adapter.getProfileConnectionState(BluetoothProfile.A2DP) == BluetoothAdapter.STATE_CONNECTED));
-            BluetoothDevice huawei = null;
+            BluetoothDevice candidate = null;
             for (BluetoothDevice device : paired) {
-                String family = familyOf(device.getName());
-                if (family.equals("freeclip") || family.equals("freeclip2")) {
-                    trace.event("target family=" + family);
-                    return device;
-                }
-                if (huawei == null && family.equals("huawei")) huawei = device;
+                if (!looksSupported(device.getName())) continue;
+                if (candidate != null) throw new IOException("匹配到多副耳机，请在设备页选择盒音目标");
+                candidate = device;
+                trace.event("candidate family=" + familyOf(device.getName()));
             }
-            trace.event(huawei == null ? "target none" : "target family=huawei_fallback");
-            return huawei;
+            if (candidate == null) throw new IOException("未匹配到机型，请到设备页配对或手动选择已改名的耳机");
+            return candidate;
         } catch (SecurityException e) {
             throw new IOException("蓝牙权限已撤销，请重新授权", e);
         }

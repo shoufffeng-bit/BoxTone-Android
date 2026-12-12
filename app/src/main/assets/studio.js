@@ -396,7 +396,8 @@ function deviceRow(item,known){
  const row=document.createElement('button');row.type='button';row.className='deviceRow';
  const meta=document.createElement('span');meta.className='deviceMeta';
  meta.append(text('b',item.name||'未命名设备'),text('small',(item.address||'')+(item.connected?' · 已连接':'')+(item.rssi===undefined||item.rssi===null?'':' · '+item.rssi+' dBm')));
- const tag=text('span',known?(item.supported?'可选':'其他设备'):'配对');
+ if(item.model)meta.append(text('small',item.model+' · 开盒提示音'));
+ const tag=text('span',known?(item.supported?'可选':'手动选择'):'配对');
  tag.className='deviceTag';
  row.append(meta,tag);
  return row;
@@ -421,15 +422,20 @@ function updateDevices(info){
  $('scanState').textContent=info.status||'选择盒音目标并查看连接状态';
  $('scan').textContent=deviceState.scanning?'停止扫描':'开始扫描';
  const target=deviceState.paired.find(item=>item.address===deviceState.selected);
- const chosen=target?target.name:deviceState.selected?deviceState.selectedName||'已选设备':'';
+ const matches=deviceState.paired.filter(item=>item.supported);
+ const single=matches.length===1?matches[0]:null;
+ const chosen=target?target.name:deviceState.selected?deviceState.selectedName||'已选设备':
+  single?'自动 · '+single.name:matches.length>1?'请选择耳机':'';
  $('targetName').textContent=chosen||'自动选择';
- $('targetDetail').textContent=target?(target.address+(target.connected?' · 已连接':'')+(target.supported?'':' · 未识别为华为耳机')):deviceState.selected?'不在配对列表中，请重新选择':'优先匹配 FreeClip / 华为耳机';
+ const active=deviceState.selected?target:single;
+ $('targetDetail').textContent=active?[active.address,active.connected?'已连接':'',active.model||'型号未确认'].filter(Boolean).join(' · '):
+  deviceState.selected?'不在配对列表中，请重新选择':matches.length>1?'匹配到多副耳机，请在下方选择':'未匹配到机型，可手动选择已改名的耳机';
  $('autoTarget').hidden=!deviceState.selected;
  $('writeTarget').textContent=chosen||'自动选择';
  const host=$('paired');host.replaceChildren();
  const auto=document.createElement('button');auto.type='button';auto.className='deviceRow autoRow'+(deviceState.selected?'':' selected');auto.setAttribute('aria-pressed',String(!deviceState.selected));
  const autoMeta=document.createElement('span');autoMeta.className='deviceMeta';
- autoMeta.append(text('b','自动选择'),text('small','按名称优先匹配 FreeClip / 华为耳机'));
+ autoMeta.append(text('b','自动选择'),text('small','FreeClip 2、FreeBuds 6、Pro 5、7'));
  const autoTag=text('span',deviceState.selected?'改回自动':'当前目标');autoTag.className='deviceTag';
  auto.append(autoMeta,autoTag);
  auto.onclick=()=>{if(deviceState.selected)selectTarget('');};

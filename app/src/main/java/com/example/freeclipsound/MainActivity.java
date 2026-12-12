@@ -733,6 +733,7 @@ public class MainActivity extends Activity {
                     JSONObject item=new JSONObject();
                     item.put("address",d.getAddress());item.put("name",name);
                     item.put("connected",connected.contains(d.getAddress()));
+                    item.put("model",HuaweiBoxTone.modelLabel(name));
                     item.put("supported",HuaweiBoxTone.looksSupported(name));
                     paired.put(item);
                 }
@@ -744,6 +745,7 @@ public class MainActivity extends Activity {
                 Found device=entry.getValue();
                 JSONObject item=new JSONObject();
                 item.put("address",entry.getKey());item.put("name",device.name);item.put("rssi",device.rssi);
+                item.put("model",HuaweiBoxTone.modelLabel(device.name));
                 item.put("supported",HuaweiBoxTone.looksSupported(device.name));
                 nearby.put(item);
             }catch(JSONException ignored){}

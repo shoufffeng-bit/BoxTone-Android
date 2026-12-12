@@ -56,7 +56,7 @@
       <article class="deviceCard">
         <div class="identity"><i data-icon="headphones"></i><div><h2 id="audioState">蓝牙设备</h2><small id="scanState">选择盒音目标并查看连接状态</small></div></div>
         <div class="targetBox">
-          <div class="targetMeta"><small>盒音目标</small><b id="targetName">自动选择</b><small id="targetDetail">优先匹配 FreeClip / 华为耳机</small></div>
+          <div class="targetMeta"><small>盒音目标</small><b id="targetName">自动选择</b><small id="targetDetail">匹配已配对的开盒提示音机型</small></div>
           <button type="button" id="autoTarget" hidden>改回自动</button>
         </div>
         <div class="pair"><button id="settings">蓝牙设置</button><button class="accentButton" id="refresh">刷新连接</button></div>
@@ -105,7 +105,7 @@
   <main id="profile" hidden>
     <header><h1>设置</h1></header>
     <div class="pageContent">
-      <article class="identity"><i data-icon="box"></i><div><h2>盒音工坊</h2><small>版本 0.3.16</small></div></article>
+      <article class="identity"><i data-icon="box"></i><div><h2>盒音工坊</h2><small>版本 0.3.17</small></div></article>
       <article class="projectInfo">
         <h3>关于安卓移植版</h3>
         <p>安卓移植作者 · 守锋藏拙</p>
@@ -118,6 +118,9 @@
         <label class="searchBox"><i data-icon="search"></i><input type="search" id="faqSearch" placeholder="搜索配对、写入、备份…" aria-label="搜索常见问题"></label>
         <details><summary>扫描不到耳机，怎么配对？</summary>
           <p>开启蓝牙，让耳机进入配对模式。Android 12 及以上允许「附近设备」，旧版系统扫描时请允许定位并开启位置服务。已配对的耳机直接在设备页点「刷新连接」。</p></details>
+        <details><summary>哪些华为耳机支持开盖铃声？</summary>
+          <p>FreeClip 2（含典藏版，BTFT0027）、FreeBuds 6（BTFT0020）、FreeBuds Pro 5（含马年典藏款，BTFT0023）、FreeBuds 7（BTFT0028）。自定义写入取决于固件回复。</p>
+          <p>双耳入盒并保持开盖，在华为智慧音频中开启「开盒提示音」。改名后无法识别时，可在设备页手动选择。</p></details>
         <details><summary>有多副耳机，如何指定充电盒？</summary>
           <p>在设备页的已配对列表点选耳机，回到编辑页核对「盒音目标」。名称相同时可对照蓝牙地址。切换后请重新读取音量。</p></details>
         <details id="writeHelp"><summary>写入失败、超时或无法回读怎么办？</summary>

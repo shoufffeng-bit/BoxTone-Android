@@ -10,6 +10,10 @@
 
 当前版本为 **0.3.15**，最低支持 Android 8.0。请在 [Releases](https://github.com/shoufffeng-bit/BoxTone-Android/releases/latest) 下载 `BoxTone-Android-0.3.15-debug.apk`。安装包沿用之前的应用包名和调试签名，可覆盖安装。
 
+## 0.3.17 源码更新
+
+按 [BoxTone 机型表](https://github.com/Kurasen/BoxTone/blob/main/entry/src/main/ets/common/constants/AppConstants.ets) 匹配 FreeClip 2、FreeBuds 6、FreeBuds Pro 5、FreeBuds 7 及对应型号代码。仅一副匹配时自动选择，多副或改名后请手动选定。实际写入仍需固件支持。
+
 ## 0.3.16 源码更新
 
 - 设置页新增可搜索的「常见问题」，编辑页写入失败后可直接查看排查步骤。

@@ -27,6 +27,16 @@ const path = require('node:path');
       updateDevices({});
       return [locked, entries().length, pairing, $('writeTone').disabled];
     }), [true, 1, true, false]);
+    assert.deepEqual(await page.evaluate(() => {
+      const first = {name:'BTFT0020',address:'A',supported:true,model:'FreeBuds 6'};
+      const second = {...first,name:'FreeClip 2',address:'B',model:'FreeClip 2'};
+      updateDevices({paired:[first]});
+      const single = $('targetDetail').textContent;
+      updateDevices({paired:[first,second]});
+      const multiple = $('writeTarget').textContent;
+      updateDevices({paired:[first,second],selected:'B'});
+      return [single,multiple,$('writeTarget').textContent];
+    }), ['A · FreeBuds 6','请选择耳机','FreeClip 2']);
     await page.click('[data-page=profile]');
     await page.fill('#faqSearch','zip 微信');
     assert.equal(await page.locator('#faq details:visible').count(), 1);

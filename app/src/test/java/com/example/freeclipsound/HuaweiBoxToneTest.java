@@ -23,6 +23,23 @@ public class HuaweiBoxToneTest {
         assertEquals(0x31c3, HuaweiBoxTone.crc16("123456789".getBytes(StandardCharsets.US_ASCII)));
     }
 
+    @Test public void matchesBoxToneCatalog() {
+        String[][] models = {
+            {"华为 FreeClip 2 典藏版", "BTFT0027", "FreeClip 2"},
+            {"HUAWEI FreeBuds 6 悦彰耳机", "BTFT0020", "FreeBuds 6"},
+            {"FreeBudsPro5 马年典藏款", "BTFT0023", "FreeBuds Pro 5"},
+            {"freebuds-7", "btft0028", "FreeBuds 7"}
+        };
+        for (String[] row : models) {
+            assertEquals(row[2], HuaweiBoxTone.modelLabel(row[0]));
+            assertEquals(row[2], HuaweiBoxTone.modelLabel(row[1]));
+        }
+        for (String name : new String[]{null,"HUAWEI WATCH","FreeClip","FreeBuds 6i","FreeBuds 7i",
+                "FreeBuds 6 i","FreeBuds Pro 50","BTFT00270","HUAWEI FreeBuds Pro 4"}) {
+            assertFalse(name, HuaweiBoxTone.looksSupported(name));
+        }
+    }
+
     @Test public void identifiesSupportedEarphoneFamilies() {
         assertEquals("freeclip2", HuaweiBoxTone.familyOf("FreeClip 2 左"));
         assertEquals("freeclip2", HuaweiBoxTone.familyOf("BTFT0027"));
