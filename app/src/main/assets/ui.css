@@ -176,3 +176,13 @@ nav button[aria-current=page] { background:var(--active); color:var(--accent) }
 }
 .diagnosticsActions { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px }
 .diagnosticsActions button { flex:1 1 auto }
+
+#faq .searchBox { margin:12px 0 6px; background:var(--field) }
+#faq input { min-width:0; font-size:14px }
+#faq details { border-bottom:1px solid var(--line) }
+#faq summary { padding:14px 0; font-size:14px; line-height:1.5; font-weight:600 }
+#faq details[open] summary { color:var(--accent) }
+#faq p { margin:0 0 14px; line-height:1.7; font-size:14px; color:var(--sub) }
+#faq .pair { margin-top:14px }
+.toneActions { flex-wrap:wrap }
+.toneActions button { flex:1 0 72px; padding-inline:4px }

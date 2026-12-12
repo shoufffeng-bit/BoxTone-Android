@@ -178,7 +178,13 @@ public class MainActivity extends Activity {
                             return new WebResourceResponse(mime,"UTF-8",getAssets().open(name));
                         }
                         if (name.matches("tone_(clear|gentle|drop|morning)\\.wav")) {
-                            int id=getResources().getIdentifier(name.substring(0,name.length()-4),"raw",getPackageName());
+                            int id;
+                            switch (name) {
+                                case "tone_clear.wav": id = R.raw.tone_clear; break;
+                                case "tone_gentle.wav": id = R.raw.tone_gentle; break;
+                                case "tone_drop.wav": id = R.raw.tone_drop; break;
+                                default: id = R.raw.tone_morning;
+                            }
                             return new WebResourceResponse("audio/wav",null,getResources().openRawResource(id));
                         }
                     } catch(Exception ignored) { }
@@ -411,6 +417,7 @@ public class MainActivity extends Activity {
     }
 
     private void startToneWrite(String encoded, boolean restore) {
+        if (!pairingAddress.isEmpty()) { updateTone(0, "请等配对完成后再操作", false); return; }
         if (toneBusy) return;
         if (caseVolumeBusy || pendingCaseVolumeRequest) {
             updateTone(0, "请等音量操作结束后再写入", false);
@@ -423,14 +430,13 @@ public class MainActivity extends Activity {
             requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN}, TONE_PERMISSIONS);
             return;
         }
+        final byte[] pcm;
         if (!restore) {
             try {
-                byte[] pcm = Base64.decode(encoded == null ? "" : encoded, Base64.DEFAULT);
+                pcm = Base64.decode(encoded == null ? "" : encoded, Base64.DEFAULT);
                 if (pcm.length == 0 || pcm.length % 2 != 0 || pcm.length > HuaweiBoxTone.MAX_PCM) throw new IllegalArgumentException();
-                encoded = Base64.encodeToString(pcm, Base64.NO_WRAP);
             } catch (Exception e) { updateTone(0, "音效数据无效，请重新生成选段", false); return; }
-        }
-        final String data = encoded;
+        } else { pcm = null; }
         stopScanForTone();
         toneBusy = true;
         updateTone(0, restore ? "准备恢复默认盒音" : "准备写入充电盒", true);
@@ -442,7 +448,7 @@ public class MainActivity extends Activity {
                 HuaweiBoxTone.Progress callback = (progress, detail) -> updateTone(progress, detail, true);
                 String outcome = null;
                 if (restore) HuaweiBoxTone.restore(selectedDevice(), callback, trace);
-                else outcome = HuaweiBoxTone.write(Base64.decode(data, Base64.DEFAULT), selectedDevice(), callback, trace);
+                else outcome = HuaweiBoxTone.write(pcm, selectedDevice(), callback, trace);
                 trace.event("complete");
                 result = 100;
                 message = restore ? "已恢复默认开盖音" : outcome == null ? "传输已结束，请合盖后重新打开试听" : outcome;
@@ -469,6 +475,7 @@ public class MainActivity extends Activity {
     }
 
     private void startCaseVolume(Integer volume) {
+        if (!pairingAddress.isEmpty()) { publishCaseVolume(null, "请等配对完成后再操作", false); return; }
         if (caseVolumeBusy || pendingCaseVolumeRequest) return;
         if (toneBusy) {
             publishCaseVolume(null, "请等当前操作结束后再调整音量", false);
@@ -631,7 +638,12 @@ public class MainActivity extends Activity {
         diagnosticLog.record("target selected family=" + HuaweiBoxTone.familyOf(name));
     }
     /** 保存用户在设备页点选的盒音目标；空地址表示恢复自动匹配。 */
+    private boolean deviceBusy() {
+        return toneBusy || caseVolumeBusy || pendingCaseVolumeRequest || pendingRestore || pendingToneEncoded != null;
+    }
+
     private void selectDeviceAction(String address){
+        if(deviceBusy()){publish("请等当前操作结束后再切换目标");return;}
         String target=(address==null?"":address).trim();
         if(!pairingAddress.isEmpty()){pairingAddress="";handler.removeCallbacks(pairTimeout);}
         if(target.isEmpty()){
@@ -658,6 +670,7 @@ public class MainActivity extends Activity {
     }
     /** 对扫描到的未配对设备发起系统配对，成功后由 bondReceiver 自动选中。 */
     private void pairDeviceAction(String address){
+        if(deviceBusy() || !pairingAddress.isEmpty()){publish("请等当前操作结束后再配对");return;}
         String target=(address==null?"":address).trim();
         if(!target.matches("(?i)([0-9a-f]{2}:){5}[0-9a-f]{2}")){publish("设备地址无效，请重新扫描");return;}
         if(Build.VERSION.SDK_INT>=31&&!granted(Manifest.permission.BLUETOOTH_CONNECT)){publish("需要「附近设备」权限才能配对");return;}
@@ -679,6 +692,7 @@ public class MainActivity extends Activity {
         catch(Exception e){pairingAddress="";handler.removeCallbacks(pairTimeout);publish("无法发起配对，请重试");}
     }
     private void devicesAction(boolean scan){
+        if(scan && deviceBusy()){publish("请等当前操作结束后再扫描");return;}
         if(scan && currentScan!=null){stopScan();publish("扫描已停止");return;}
         String[] permissions=Build.VERSION.SDK_INT>=31?(scan?new String[]{Manifest.permission.BLUETOOTH_CONNECT,Manifest.permission.BLUETOOTH_SCAN}:new String[]{Manifest.permission.BLUETOOTH_CONNECT}):(scan?new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION}:new String[]{});
         for(String p:permissions)if(!granted(p)){scanAfterGrant=scan;requestPermissions(permissions,PERMISSIONS);return;}

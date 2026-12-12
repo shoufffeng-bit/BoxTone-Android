@@ -10,6 +10,13 @@
 
 当前版本为 **0.3.15**，最低支持 Android 8.0。请在 [Releases](https://github.com/shoufffeng-bit/BoxTone-Android/releases/latest) 下载 `BoxTone-Android-0.3.15-debug.apk`。安装包沿用之前的应用包名和调试签名，可覆盖安装。
 
+## 0.3.16 源码更新
+
+- 设置页新增可搜索的「常见问题」，编辑页写入失败后可直接查看排查步骤。
+- 导入和解码期间暂停当前选段操作。配对与写入、音量操作互斥，切换目标后清除旧的重试入口。
+- 保存时防止连点重复提交，容量预警计入编码与备注，备份校验减少重复解码。
+- 界面回归测试在仓库根目录运行 `node tests/studio.cjs`，需要 Playwright 和 Chromium，可用 `CHROME_PATH` 指定浏览器。
+
 ## 0.3.15 更新
 
 - 音效库新增「分享音频备份」。把全部已保存音效、名称、备注和收藏打成 ZIP，直接打开 Android 分享面板，无需先手动保存文件。

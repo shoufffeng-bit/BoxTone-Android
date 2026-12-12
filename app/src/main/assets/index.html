@@ -46,7 +46,7 @@
       <div class="targetHint"><span>盒音目标：<b id="writeTarget">自动选择</b></span><button type="button" id="changeTarget">更改</button></div>
       <div id="toneProgressPanel" class="toneProgress" aria-live="polite" hidden>
         <div class="progressTrack"><i id="toneBar"></i></div><small id="toneStatus"></small>
-        <div id="toneActions" class="toneActions" hidden><button type="button" id="retryTone">重试</button><button type="button" id="toneDiagnostics">查看诊断日志</button></div>
+        <div id="toneActions" class="toneActions" hidden><button type="button" id="retryTone">重试</button><button type="button" id="toneDiagnostics">诊断日志</button><button id="toneHelp">常见问题</button></div>
       </div>
     </div>
   </main>
@@ -105,13 +105,36 @@
   <main id="profile" hidden>
     <header><h1>设置</h1></header>
     <div class="pageContent">
-      <article class="identity"><i data-icon="box"></i><div><h2>盒音工坊</h2><small>版本 0.3.15</small></div></article>
+      <article class="identity"><i data-icon="box"></i><div><h2>盒音工坊</h2><small>版本 0.3.16</small></div></article>
       <article class="projectInfo">
         <h3>关于安卓移植版</h3>
         <p>安卓移植作者 · 守锋藏拙</p>
         <p>灵感来源于 BoxTone 鸿蒙原版，本项目为安卓移植版。</p>
         <a id="projectRepo" href="https://github.com/shoufffeng-bit/BoxTone-Android" target="_blank" rel="noopener noreferrer">查看安卓项目仓库<span>github.com/shoufffeng-bit/BoxTone-Android</span></a>
         <a id="originalRepo" href="https://github.com/Kurasen/BoxTone" target="_blank" rel="noopener noreferrer">查看鸿蒙原版 · Kurasen/BoxTone<span>github.com/Kurasen/BoxTone</span></a>
+      </article>
+      <article id="faq">
+        <h3>常见问题</h3>
+        <label class="searchBox"><i data-icon="search"></i><input type="search" id="faqSearch" placeholder="搜索配对、写入、备份…" aria-label="搜索常见问题"></label>
+        <details><summary>扫描不到耳机，怎么配对？</summary>
+          <p>开启蓝牙，让耳机进入配对模式。Android 12 及以上允许「附近设备」，旧版系统扫描时请允许定位并开启位置服务。已配对的耳机直接在设备页点「刷新连接」。</p></details>
+        <details><summary>有多副耳机，如何指定充电盒？</summary>
+          <p>在设备页的已配对列表点选耳机，回到编辑页核对「盒音目标」。名称相同时可对照蓝牙地址。切换后请重新读取音量。</p></details>
+        <details id="writeHelp"><summary>写入失败、超时或无法回读怎么办？</summary>
+          <p>打开盒盖，保持耳机与手机连接，确认目标正确。在华为智慧音频中开启开盒提示音，再到设备页试读音量。若提示固件未报告写入能力，请先确认型号和固件支持自定义盒音。</p>
+          <p>若传输完成但回读失败，先合盖再开盖试听。仍未生效时，查看设置中的诊断日志。</p></details>
+        <details><summary>开盖没声音，如何调音量或恢复默认？</summary>
+          <p>在设备页点「读取音量」，调高后点「应用音量」，合盖再开盖试听。想换回原声可点「恢复默认盒音」。</p></details>
+        <details><summary>音频或视频导入失败怎么办？</summary>
+          <p>音频请选不超过 32 MB 的 MP3 或 WAV。视频需有音轨，建议先裁到 5 分钟以内。读取失败后请核对当前曲名，编辑器会保留之前的素材。</p></details>
+        <details><summary>为什么只能截取 2.8 秒？有杂音怎么办？</summary>
+          <p>盒音选段最长 2.8 秒。拖动波形选择起点，缩短时长避开突变处。若出现破音，降低增益后点「试听选段」，确认后再写入。</p></details>
+        <details><summary>音效库空间不足，如何保留收藏？</summary>
+          <p>先用「一键打包音频」保存 ZIP 并确认文件已保存。给要保留的音效点星标，再点「清理未收藏」。清理会影响整个音效库，包括搜索结果之外的音效。</p></details>
+        <details><summary>如何通过微信或 QQ 分享、恢复备份？</summary>
+          <p>在音效库点「分享音频备份」。若列表里没有聊天应用，先打包再发送 ZIP 文件。接收方点「恢复音频」选择原 ZIP，无需解压。名称、音频、备注和收藏均相同的条目会跳过。</p></details>
+        <p id="faqEmpty" role="status" hidden>没有匹配的问题，请缩短关键词或清空搜索。</p>
+        <div class="pair"><button id="faqDevice">前往设备</button><button id="faqLog">查看诊断日志</button></div>
       </article>
       <article id="diagnostics" class="diagnosticsCard">
         <h3>诊断日志</h3>
